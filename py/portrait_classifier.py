@@ -98,6 +98,8 @@ DISPLAY_CLOSEUP_CONF = 0.7   # 顔のアップで体の点を表示する確信�
 HEAD_FIRST = os.environ.get("PJ_HEAD_FIRST", "1") == "1"   # 距離は頭のマス数を主にする（2026-10-16 ユーザーの方針）
 SEG_CAP_EST = float(os.environ.get("PJ_SEG_CAP_EST", "3"))   # 髪と顔の範囲で測った頭が、顔の点からの見積もりのこの倍を超える時は、見積もりのこの倍までにする（0＝使わない。2026-10-16：暗い影の顔で頭が 7 倍に出ていた）
 LYING_FACE_CELL = os.environ.get("PJ_LYING_FACE_CELL", "1") == "1"   # 寝ている人の顔のアップ（縦長の写真で頭が横向き）は横のマスで数える
+# 寝ている顔の大写しで肩が写っていたら鎖骨上にする決まり（2026-11-28 やめた：答えを見直すと、肩口が写っていても全部顎上だった。11 枚）
+LYING_FACE_SH_CLAV = os.environ.get("PJ_LYING_FACE_SH_CLAV", "0") == "1"
 LYING_FACE_SH = 0.2     # 肩の確信度がこれ以上なら「肩が写っている」（寝ている顔のアップは肩の点が弱く出る。0.5 では見落とした）
 LYING_CROWN_CUT_CHIN = os.environ.get("PJ_LYING_CROWN_CUT_CHIN", "0") == "1"   # 頭頂が切れていたら肩があっても顎上（試したが外れたので今は使わない）
 LYING_FACE_MIN = 1.75   # 横のマスで数えてこれ以上（胸上より近い）の時だけ「顔のアップ」とみなす（寝そべりの全身は今のまま）
@@ -978,7 +980,7 @@ def head_first(frame_label: str, why: list, img_h: int, img_w: int, roll_poly, h
     if lying_face and roll_poly is not None:
         P = np.array(roll_poly, dtype=float)   # 頭の枠が画面の外へはみ出している＝頭頂が切れている（見えない頭頂は補って測っている）
         crown_cut = bool((P[:, 0] < -2).any() or (P[:, 0] > img_w + 2).any() or (P[:, 1] < -2).any() or (P[:, 1] > img_h + 2).any())
-    if (lying_face and head_label == "5顎上" and not (LYING_CROWN_CUT_CHIN and crown_cut) and kp is not None
+    if (LYING_FACE_SH_CLAV and lying_face and head_label == "5顎上" and not (LYING_CROWN_CUT_CHIN and crown_cut) and kp is not None
             and max(kp[L_SH, 2], kp[R_SH, 2]) >= LYING_FACE_SH):
         head_label = "4鎖骨上"   # 顎上かどうかは肩が写っているかで決める（頭頂が切れるほど寄った写真は肩があっても顎上）
     order = [d for _, d in DISTANCE_BINS]
@@ -1662,7 +1664,7 @@ def save_json(path: Path, data):
     raise PermissionError(f"{path.name} に書き込めません（他のアプリで開かれていませんか）")
 
 
-ANALYZER_VERSION = "2026-11-28d"   # 判定ルールを変えたら更新（前回結果の使い回しを無効にする）
+ANALYZER_VERSION = "2026-11-28e"   # 判定ルールを変えたら更新（前回結果の使い回しを無効にする）
 POSE_MODEL = os.environ.get("PJ_POSE_MODEL", "yolo11s-pose.pt")   # 人物・骨格の検出モデル（engine に置く。2026-10-17 に yolov8n → yolo11s：付け直した答えで距離 1324 → 1397 枚）
 for _k in ("PJ_ANKLE_IN", "PJ_ANKLE_OUT", "PJ_CHEST_BELOW"):   # 試しに数字を変えて測った時は、使い回さないよう版に付ける
     if os.environ.get(_k):
