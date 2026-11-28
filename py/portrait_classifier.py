@@ -99,6 +99,7 @@ HEAD_FIRST = os.environ.get("PJ_HEAD_FIRST", "1") == "1"   # 距離は頭のマ�
 SEG_CAP_EST = float(os.environ.get("PJ_SEG_CAP_EST", "3"))   # 髪と顔の範囲で測った頭が、顔の点からの見積もりのこの倍を超える時は、見積もりのこの倍までにする（0＝使わない。2026-10-16：暗い影の顔で頭が 7 倍に出ていた）
 LYING_FACE_CELL = os.environ.get("PJ_LYING_FACE_CELL", "1") == "1"   # 寝ている人の顔のアップ（縦長の写真で頭が横向き）は横のマスで数える
 # 寝ている顔の大写しで肩が写っていたら鎖骨上にする決まり（2026-11-28 やめた：答えを見直すと、肩口が写っていても全部顎上だった。11 枚）
+MAIN_NEEDS_POINTS = os.environ.get("PJ_MAIN_NEEDS_POINTS", "1") == "1"   # 骨格の点が 1 つも無い枠より、顔がはっきりした人物を主役にする（2026-11-28）
 LYING_FACE_SH_CLAV = os.environ.get("PJ_LYING_FACE_SH_CLAV", "0") == "1"
 LYING_FACE_SH = 0.2     # 肩の確信度がこれ以上なら「肩が写っている」（寝ている顔のアップは肩の点が弱く出る。0.5 では見落とした）
 LYING_CROWN_CUT_CHIN = os.environ.get("PJ_LYING_CROWN_CUT_CHIN", "0") == "1"   # 頭頂が切れていたら肩があっても顎上（試したが外れたので今は使わない）
@@ -784,6 +785,12 @@ def pick_main_person(result):
     kps = result.keypoints.data.cpu().numpy()  # (N, 17, 3) = x, y, conf
     areas = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
     i = int(np.argmax(areas))
+    if MAIN_NEEDS_POINTS and not (kps[i, :, 2] >= KP_CONF).any():
+        # いちばん大きな枠に、はっきりした骨格の点が 1 つも無い（手前に突き出した足だけを人と拾った時など）：
+        # 顔（鼻・両目）がはっきり写っている人物があれば、その中でいちばん大きいものを主役にする（2026-11-28 ブランコの写真 2026-11-01_0077）
+        face = [j for j in range(len(boxes)) if min(kps[j, 0, 2], kps[j, 1, 2], kps[j, 2, 2]) >= KP_CONF]
+        if face:
+            i = max(face, key=lambda j: areas[j])
     return boxes[i], kps[i]
 
 
@@ -1664,7 +1671,7 @@ def save_json(path: Path, data):
     raise PermissionError(f"{path.name} に書き込めません（他のアプリで開かれていませんか）")
 
 
-ANALYZER_VERSION = "2026-11-28e"   # 判定ルールを変えたら更新（前回結果の使い回しを無効にする）
+ANALYZER_VERSION = "2026-11-28f"   # 判定ルールを変えたら更新（前回結果の使い回しを無効にする）
 POSE_MODEL = os.environ.get("PJ_POSE_MODEL", "yolo11s-pose.pt")   # 人物・骨格の検出モデル（engine に置く。2026-10-17 に yolov8n → yolo11s：付け直した答えで距離 1324 → 1397 枚）
 for _k in ("PJ_ANKLE_IN", "PJ_ANKLE_OUT", "PJ_CHEST_BELOW"):   # 試しに数字を変えて測った時は、使い回さないよう版に付ける
     if os.environ.get(_k):
