@@ -1,0 +1,1518 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<link rel="stylesheet" href="web.css">
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.24.3/dist/ort.all.min.js"></script>
+<script src="webapi.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4角度6距離判定ツール</title>
+<style>
+:root {
+  --bg: #f5f5f3; --panel: #ffffff; --text: #1c1c1e; --sub: #6e6e73; --faint: #a1a1a6;
+  --line: #e3e3e0; --accent: #2f6fed; --accent-bg: #e9f0fe; --accent-text: #ffffff;
+  --drop: #fafaf8; --shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.04);
+  --err: #c62828;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141416; --panel: #1f1f22; --text: #ececee; --sub: #9a9aa2; --faint: #5c5c63;
+    --line: #313136; --accent: #7aa2ff; --accent-bg: #243150; --accent-text: #0e1320;
+    --drop: #1a1a1d; --shadow: none; --err: #ff6b6b;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body { font: 14px/1.6 "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif; }
+button { font: inherit; color: inherit; cursor: pointer; }
+
+header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 12px 28px; border-bottom: 1px solid var(--line); background: var(--panel); }
+header h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: .02em; }
+#drop .title { margin: 0 0 18px; font-size: 26px; font-weight: 700; letter-spacing: .02em;
+  display: flex; align-items: center; justify-content: center; gap: 10px; }
+#drop .title .pill { font-weight: 400; letter-spacing: 0; }
+body.has-result #drop .title { display: none; }
+.pill { font-size: 12px; color: var(--sub); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; }
+header .spacer { flex: 1; }
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 14px; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+.btn:disabled { opacity: .5; cursor: default; }
+
+main { max-width: 1280px; margin: 0 auto; padding: 24px 28px 48px; }
+/* 判定後は画面の横幅いっぱいを使う（写真の列が増える） */
+body.has-result main { max-width: none; padding: 6px 20px 48px; }
+
+/* 最初の画面：ドロップ枠 */
+#drop { border: 2px dashed var(--line); border-radius: 16px; background: var(--drop);
+  padding: 48px 24px; text-align: center; transition: border-color .15s, background .15s; }
+#drop.over { border-color: var(--accent); background: var(--accent-bg); }
+#drop .big { font-size: 22px; font-weight: 600; margin: 14px 0 18px; }
+#drop .actions { margin-bottom: 26px; }
+#drop .actions #pick-folder { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 18px 44px; border-radius: 12px; }   /* 最初の画面：ドロップと写真を選ぶを 1 つのボタンに */
+#drop .actions #pick-folder .t1 { font-size: 20px; font-weight: 700; }
+#drop .actions #pick-folder .t2 { font-size: 13px; font-weight: 400; opacity: .9; }
+body:not(.has-result) #drop #drop-title { display: none; }   /* 最初の画面ではボタンの中に書くので出さない */
+#drop .hint { color: var(--sub); margin: 0 0 24px; }
+#drop .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+#drop .note { color: var(--faint); font-size: 12px; margin: 20px auto 0; width: fit-content; text-align: left; }   /* 箇条書きは左揃えのまま中央に置く */
+/* 判定後はドロップ枠を隠す。写真をドラッグしてきた時だけ画面全体に枠を出す */
+body.has-result #drop { display: none; }
+body.has-result #drop.over { display: flex; position: fixed; inset: 16px; z-index: 15; padding: 0;
+  align-items: center; justify-content: center; background: color-mix(in srgb, var(--accent-bg) 92%, transparent); pointer-events: none; }
+#drop .lead { color: var(--sub); margin: 0 0 28px; line-height: 1.8; font-size: 16px; }
+#drop .lead b { color: var(--text); font-weight: 600; }
+#drop .readme-foot { margin: 18px 0 0; display: flex; align-items: center; justify-content: center; gap: 10px; }
+#drop .readme-foot .readme { margin-left: 0; }
+body.has-result #drop .actions, body.has-result #drop .note, body.has-result #drop .lead, body.has-result #drop .readme-foot,
+body.has-result #drop .can-do, body.has-result #drop .start-models { display: none; }
+body.has-result #drop .big { margin: 0; font-size: 20px; font-weight: 600; }
+
+/* 進み具合 */
+#progress { display: none; margin: 20px 0 0; }
+body.running #progress { display: block; }
+#progress .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+#progress .fill { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+#progress .text { margin-top: 6px; font-size: 13px; color: var(--sub); }
+
+/* 結果 */
+#result { display: none; margin-top: 10px; }
+body.has-result:not(.running) #result { margin-top: 0; }   /* 判定後は上の隙間を詰める */
+body.pinned .panel.top { position: sticky; top: 6px; z-index: 10; box-shadow: 0 6px 20px rgba(0,0,0,.14); }
+/* 自動でしまうメニュー（メニュー固定が OFF の時）：画面の上に重ねて置き、ふだんは下の端（つまみ）だけ見せる */
+body.has-result:not(.pinned) .panel.top { position: fixed; top: 0; left: 20px; right: 20px; z-index: 30; margin: 0;
+  border-top-left-radius: 0; border-top-right-radius: 0; box-shadow: 0 6px 20px rgba(0,0,0,.18);
+  transform: translateY(calc(-100% + 12px)); transition: transform .22s ease; }
+body.has-result:not(.pinned) .panel.top.show { transform: none; }
+body.has-result:not(.pinned) .panel.top::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 64px; height: 4px;
+  margin-left: -32px; border-radius: 2px; background: var(--sub); opacity: .45; }
+body.has-result:not(.pinned) .panel.top.show::after { opacity: 0; }
+body.has-result:not(.pinned) #result { padding-top: 18px; }   /* しまったメニューのつまみの分、写真を下げる */
+/* 自動でしまうメニューの時の判定中の進み具合：画面の上に重ねて残し、メニューが下りている時はメニューのすぐ下に出す（2026-10-22 隠れていた） */
+body.has-result:not(.pinned) #progress { position: fixed; top: 16px; left: 20px; right: 20px; z-index: 29; margin: 0; padding: 8px 14px 6px;
+  background: var(--bg); border-radius: 0 0 10px 10px; box-shadow: 0 4px 12px rgba(0,0,0,.10); transition: top .22s ease; }
+body.has-result:not(.pinned):has(.panel.top.show) #progress { top: calc(var(--menuh, 0px) + 6px); }
+body.has-result.running:not(.pinned) #result { padding-top: 70px; }   /* 進み具合の分、写真を下げる */
+body #lightbox { z-index: 100; }   /* 拡大表示は、しまったメニューより手前 */
+/* メニュー固定の時は、判定中の進み具合も画面の上に残す（その下にメニュー。判定が終われば進み具合は消える） */
+body.pinned #progress { position: sticky; top: 0; z-index: 11; background: var(--bg); margin-top: 12px; padding: 8px 0 6px; }
+body.pinned.running .panel.top { top: var(--ph, 48px); }
+body.has-result #result { display: block; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+  padding: 18px 20px; margin-bottom: 16px; }
+.panel h2 { font-size: 13px; font-weight: 600; color: var(--sub); margin: 0 0 12px; }
+.head-row { display: flex; align-items: baseline; gap: 12px; }
+.head-row h2 { margin: 0; }
+.head-row .spacer { flex: 1; }
+.scroll { overflow-x: auto; }
+/* 集計表と絞り込みを横に並べて、縦幅を小さく */
+.panel.top { display: flex; flex-wrap: wrap; gap: 10px 22px; padding: 10px 16px; margin-bottom: 12px; position: relative; }
+/* 上のメニューは横に 4 つのまとまり（数値の表／絞り込み／表示の切り替え／ボタン）。狭い画面では折り返す */
+.panel.top { align-items: flex-start; }
+.panel.top .blk { flex: 0 1 auto; min-width: 0; }
+.panel.top .blk + .blk { border-left: 2px solid color-mix(in srgb, var(--line) 45%, var(--sub)); padding-left: 18px; }   /* まとまりの区切り線（少し濃く） */
+.panel.top .blk-filter { flex: 0 1 auto; }
+.panel.top .blk-btns { flex: 0 1 auto; }
+.blk-view .vrow { display: flex; align-items: center; gap: 8px; margin: 0 0 7px; white-space: nowrap; }
+.blk-view .vrow .label, .blk-btns .brow > .label { color: var(--sub); font-size: 13px; min-width: 7.5em; }
+.blk-btns { display: flex; flex-direction: column; gap: 6px; }
+.blk-btns .brow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.blk-sum { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.panel.top .blk-sum { flex-shrink: 0; }   /* 数値の表は縮めない（入りきらない時は、ほかのまとまりが下の段に回る） */
+.panel.top .beta-corner { white-space: nowrap; }   /* 右のボタンのいちばん下に置く（右上端に浮かせるとボタンに重なったため。2026-11-28） */
+.panel.top .blk-btns .brow.betarow { height: auto; margin-top: 4px; }
+/* ブラウザの一番狭い幅でも、数値の表が切れずに収まるように（表を横幅いっぱいにして、セルの余白と文字を詰める） */
+@media (max-width: 760px) {
+  .panel.top .blk-sum, .panel.top #sum { width: 100%; }
+  .panel.top table.sum { width: 100%; font-size: 12px; }
+  .panel.top .sum thead th, .panel.top .sum tbody th, .panel.top .sum th.hb button { padding: 3px 3px; }
+  .panel.top .sum td button { padding: 3px 2px; min-width: 0; }
+  .panel.top .blk-filter { flex: 1 1 100%; min-width: 0; }
+  .panel.top .blk-filter .frow.frow, .panel.top #fd, .panel.top #fo { flex-wrap: wrap; height: auto; min-height: var(--rowh); row-gap: 3px; }   /* 絞り込みのボタンは折り返す（右端が切れないように） */
+  .panel.top .blk-filter .chip { padding-left: 5px; padding-right: 5px; }
+}
+/* さらに狭くて表示の切り替え（6分割線〜並び順）も下の段に落ちる幅では、ボタンと同じように横幅いっぱいに 1 行で並べる */
+.panel.top .blk-view.drop { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; }
+.panel.top .blk-view.drop .vrow { height: auto; margin: 0; }
+.panel.top .blk-view.drop .vrow .label { min-width: 0; }   /* 狭い時は右上の注意書きの分、中身を下げて重ならないように */
+/* 行の高さを数値の表の 1 行にそろえる */
+.panel.top { --rowh: 24px; }   /* 1 行の高さ（2026-11-28 に 27.8 → 24px に詰めた） */
+.panel.top .blk-filter .frow, .blk-view .vrow, .blk-btns .brow { height: var(--rowh); margin: 0; flex-wrap: nowrap; align-items: center; }
+/* 雰囲気の絞り込みは言葉が多いので折り返す。ほかの行の幅に合わせ、まとまりの幅を広げない（2026-10-22 ユーザーの要望） */
+.panel.top .blk-filter #fm { flex-wrap: nowrap; align-items: flex-start; height: auto; min-height: var(--rowh); width: 0; min-width: 100%; padding: 3px 0; }
+.panel.top .blk-filter #fm .label { line-height: 22px; }
+#fm .chips { display: flex; flex-wrap: wrap; gap: 3px 4px; flex: 1; min-width: 0; }   /* 折り返しても項目名の下に入り込まない */
+.panel.top .blk-btns { gap: 0; }
+.panel.top .blk-btns .btn, .panel.top .blk-btns #shootfolder { padding-top: 2px; padding-bottom: 2px; height: calc(var(--rowh) - 4px); box-sizing: border-box; }
+.panel.top .blk-filter .chip { padding-top: 0; padding-bottom: 0; line-height: 18px; }
+/* 右のボタン・切り替え・スイッチも、文字の大きさはそのままで 1 行（24px）に収める（2026-11-28 上下で重なっていた） */
+.panel.top .blk-btns .btn { line-height: 14px; display: inline-flex; align-items: center; }
+.panel.top .blk-btns .optseg { padding: 1px; }
+.panel.top .blk-btns .optseg button { line-height: 14px; padding-top: 1px; padding-bottom: 1px; }   /* 枠ごと 20px（ほかのボタンと同じ高さ） */
+.panel.top .switch { padding-top: 0; padding-bottom: 0; }
+.panel.top .switch .state { line-height: 20px; }   /* 文字の大きさはそのままで、枠を一回り小さく（上下のボタンがくっつかないように。2026-11-28） */
+.blk-view .sel { height: calc(var(--rowh) - 4px); padding-top: 0; padding-bottom: 0; field-sizing: content; }   /* 枠は選んでいる文字の幅だけ（2026-11-03） */
+body:not(.learnmode) .blk-btns .learnrow { display: none; }
+.panel.top .blk-btns .learnrow .learnbar { flex-wrap: wrap; row-gap: 4px; }   /* 「Claude に頼む」が出て入りきらない時は次の行へ */
+.panel.top .blk-btns .brow.learnrow { height: auto; min-height: var(--rowh); }
+/* 4 つのまとまりは横一列（とても狭い時だけ折り返す） */
+@media (min-width: 1500px) { .panel.top { flex-wrap: nowrap; } }
+/* 小さいメニュー（2026-11-28）：メニュー固定で下へスクロールした時は、距離・向きの絞り込みだけの 1 行にする。▼ で全部出す */
+.panel.top .mini-btn { display: none; }
+body.pinned.has-result.scrolled .panel.top .mini-btn { display: inline-block; position: absolute; right: 12px; bottom: 6px; z-index: 2;
+  border: 1px solid var(--line); background: var(--panel); color: var(--sub); border-radius: 999px; padding: 1px 10px; font-size: 12px; cursor: pointer;
+  height: auto; line-height: 18px; white-space: nowrap; box-sizing: border-box; }   /* 高さが押しつぶされて文字がはみ出していた（2026-11-28） */
+body.pinned.has-result.scrolled .panel.top .mini-btn:hover { color: var(--accent); border-color: var(--accent); }
+.panel.top.mini { padding-top: 6px; padding-bottom: 6px; padding-right: 110px; }
+.panel.top.mini .blk-sum, .panel.top.mini .blk-view, .panel.top.mini .blk-btns, .panel.top.mini .beta-corner { display: none !important; }
+.panel.top.mini .blk + .blk { border-left: 0; padding-left: 0; }
+.panel.top.mini .blk-filter { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+.panel.top.mini .blk-filter .frow:not(#fd):not(#fo) { display: none !important; }
+body.pinned.has-result.scrolled .panel.top.mini .mini-btn { top: 50%; bottom: auto; transform: translateY(-50%); }   /* 下 6px の指定に負けて、ボタンが押しつぶされていた（2026-11-28） */
+
+/* 少し狭い時（1,850 未満）は、すき間・文字・余白を少し詰めて横一列に収める */
+@media (max-width: 1850px) {
+  .panel.top { gap: 10px 12px; padding-left: 12px; padding-right: 12px; }
+  .panel.top .blk + .blk { padding-left: 12px; }
+  .panel.top .sum td button { padding: 3px 5px; min-width: 32px; }
+  .panel.top table.sum { font-size: 12px; }
+  .panel.top .blk-filter .chip { padding-left: 6px; padding-right: 6px; font-size: 12px; }
+  .panel.top .blk-filter .frow .label { width: 4.6em; font-size: 12px; }
+  .blk-view .vrow .label { min-width: 6.2em; font-size: 12px; }
+  .panel.top .blk-btns .btn { padding-left: 8px; padding-right: 8px; font-size: 12px; }
+  .blk-btns #shootfolder { width: 12em; }
+}
+/* それより狭くてボタンのまとまりが下の段に落ちた時は、横幅いっぱいに 1 列で並べる */
+@media (max-width: 1499px) {
+  .panel.top .blk-btns.selbar.drop { flex: 1 1 100%; flex-direction: row !important; flex-wrap: wrap !important; align-items: center !important; gap: 6px 8px;
+    padding-top: 2px; }   /* 下の段に回っても、ほかのまとまりと同じく左端に区切り線 */
+  .panel.top .blk-btns.drop .brow { display: contents; }
+  .panel.top .blk-btns.drop .brow:has(#learnsw), .panel.top .blk-btns.drop .brow.optrow, .panel.top .blk-btns.drop .learnrow { display: inline-flex; align-items: center; gap: 6px; height: auto; }   /* 学習モードの文字とスイッチ、撮影フォルダと送るボタンは離さない */
+  body:not(.learnmode) .panel.top .blk-btns.drop .learnrow { display: none; }
+  .panel.top .blk-btns.drop .brow > .label { margin-left: 10px; }
+  .panel.top .blk-btns #shootfolder { width: 10em; }
+  .panel.top .sum td button { padding: 3px 3px; min-width: 28px; }
+  .panel.top .blk-filter .chip { padding-left: 5px; padding-right: 5px; }
+  .panel.top .blk-filter .frow .label { width: 4.2em; }
+  .blk-view .vrow .label { min-width: 5.6em; }
+  .panel.top .blk-btns .btn { padding-left: 7px; padding-right: 7px; }
+}
+.blk-btns .learnbar { margin-left: 0; }
+.blk-btns #shootfolder { width: 17em; max-width: 100%; }
+.blk-btns .btn { white-space: nowrap; }
+.sel { font: inherit; font-size: 13px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: inherit; }
+.blk-btns .brow { justify-content: flex-start; }
+.blk-btns .brow > .label { min-width: 0; }
+.panel.top .blk-btns.selbar { margin-top: 0; padding-top: 0; border-top: 0; flex-wrap: nowrap; flex-direction: column; align-items: stretch; }
+.panel.top .blk-btns #open-other, .panel.top .blk-btns #readme-btn { margin-left: 0; }
+.blk-btns [hidden] { display: none !important; }
+.blk-btns .brow > .label { white-space: nowrap; }
+.panel.top .blk-btns:not(.drop) .brow:has(#learnsw) > .label, .panel.top .blk-btns:not(.drop) .optrow > .label { width: 5.5em; }   /* 学習モード・GPU・判定モードのスイッチとボタンの左端をそろえる */
+.top-notes { position: absolute; top: 10px; right: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 46%; }
+.beta-note { font-size: 12px; color: #8a4b00; background: #fff4e0; border: 1px solid #f0c27a;
+  border-radius: 999px; padding: 2px 10px; pointer-events: none; }   /* アクションは試し中であることの表示 */
+.model-note { font-size: 11px; color: var(--sub); text-align: right; line-height: 1.5; }   /* 判定に使っているモデル・ツール */
+.model-note b { font-weight: 600; color: var(--text); }
+.intro { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 40px; margin: 6px auto 18px; max-width: 900px; text-align: left; }
+.intro .col { flex: 1 1 340px; max-width: 430px; }
+.intro .hd { font-size: 14px; font-weight: 700; margin: 0 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.intro ul { margin: 0; padding-left: 1.2em; font-size: 13px; color: var(--sub); line-height: 1.8; }
+.intro li b { color: var(--text); }
+body.has-result #drop .intro { display: none; }
+.can-do { margin: 6px auto 14px; padding: 0; list-style: none; font-size: 13px; color: var(--sub); line-height: 1.7; text-align: center; }   /* 最初の画面：できること */
+.can-do b { color: var(--text); }
+.start-device { margin: 14px auto 10px; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 16px; color: var(--text); font-weight: 600; }
+.start-device .sel { color: var(--text); font-weight: 400; font-size: 15px; }
+body.has-result .start-device { display: none; }
+.start-device #devnow { font-size: 15px; font-weight: 400; }
+/* 簡易版（距離・向きだけ。2026-11-03）：目線から下の判定は出さない */
+.start-mode { margin: 14px auto 0; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 16px; color: var(--text); font-weight: 600; }
+.optseg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 2px; background: var(--panel); }
+.optseg button { border: 0; background: none; border-radius: 999px; padding: 4px 14px; font-size: 14px; color: var(--sub); cursor: pointer; }
+.optseg button.on { background: var(--accent); color: #fff; font-weight: 600; }
+.panel.top .optseg { width: 17em; }
+.panel.top .optseg button { padding-top: 2px; padding-bottom: 2px; font-size: 12px; }
+.optseg button:disabled { opacity: .4; cursor: default; }
+/* 最初の画面の判定モードと GPU：項目名を右そろえ、ボタンを左そろえにして 2 段をそろえる */
+.start-opts { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; gap: 10px 10px; margin: 18px auto 26px; }
+.start-opts .start-mode, .start-opts .start-device { display: contents; }
+.start-opts .start-mode > span:first-child, .start-opts .start-device > span:first-child { justify-self: end; }
+.start-opts #devnow:empty, .start-opts #devnow.idle { display: none; }
+.start-opts #devnow { grid-column: 2; font-size: 13px; }
+body.has-result .start-opts { display: none; }
+/* ボタンの横幅はそろえる */
+.start-opts .optseg { justify-self: start; width: 21em; }   /* 判定モードと GPU の枠は同じ横幅。中のボタンは等分 */
+.start-opts .optseg button, .panel.top .optseg button { flex: 1; padding-left: 0; padding-right: 0; }
+body.has-result .start-mode { display: none; }
+body.lite #fg, body.lite #fa, body.lite #fe, body.lite #fm, body.lite #fv, body.lite #fy, body.lite #fs, body.lite .beta-note,
+body.lite .tag.g, body.lite .tag.a, body.lite .tag.e, body.lite .tag.m, body.lite .learnp .full, body.lite .lb-why, body.lite #drop li.full { display: none !important; }
+.panel.top .devlab { margin-left: 16px; }   /* 上のメニューの GPU の選択（学習モードの横） */
+#devsel2 { padding-top: 1px; padding-bottom: 1px; }
+.start-models { margin: 14px auto 0; font-size: 11.5px; color: var(--sub); line-height: 1.7; text-align: center; }   /* 最初の画面の下に出す、使っているモデル・ツール */
+.start-models .ttl { font-weight: 600; margin-bottom: 2px; }
+.panel.top #sum { flex: 0 1 auto; max-width: 100%; }
+.panel.top .side { flex: 1 1 520px; display: flex; flex-direction: column; min-width: auto; }   /* ボタンが入りきらない幅なら、表の下に回す */
+@media (max-width: 640px) { .panel.top .side { min-width: 0; } }
+.panel.top .switch { padding-left: 0; }
+.panel.top .selbar { margin-top: auto; }
+
+table.sum { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 13px; }
+.sum th, .sum td { border: 1px solid var(--line); text-align: center; white-space: nowrap; padding: 0; }
+.sum thead th, .sum tbody th { background: var(--bg); padding: 1px 8px; font-weight: 600; }
+.sum tbody th, .sum th.hb button, .sum td button { text-align: center; }
+.sum td button { all: unset; display: block; box-sizing: border-box; width: 100%; min-width: 38px; padding: 1px 8px; cursor: pointer; }
+.sum td button:hover { background: var(--accent-bg); }
+.sum td.zero button { color: var(--faint); }
+.sum .tot { font-weight: 700; }
+.sum td.ng { vertical-align: middle; }
+/* 向きの見出しの枚数は 3 桁分の幅に揃える（枚数で前後左右の位置がずれないように。2026-11-28） */
+.sum .ct { display: inline-block; min-width: 5ch; text-align: left; font-variant-numeric: tabular-nums; }
+.sum td.sel button { background: var(--accent); color: var(--accent-text); }
+/* 見出しのボタン（絞り込み） */
+.sum th.hb { padding: 0; }
+.sum th.hb button { all: unset; display: block; box-sizing: border-box; width: 100%; padding: 1px 8px; cursor: pointer; }
+.sum th.hb button:hover { background: var(--accent-bg); color: var(--accent); }
+.sum th.hb.sel, .sum th.hb.sel button, .sum td.sel { background: var(--accent); color: var(--accent-text); }
+
+.frow { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 0 0 6px; }
+.readme { margin-left: auto; font-size: 12px; color: var(--sub); text-decoration: none; }   /* 説明書へのリンク（右端） */
+.readme:hover, .readme:focus-visible { color: var(--accent); text-decoration: underline; }
+#fd, #fo { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }   /* 絞り込みボタンは1行に収める */
+.frow .label { flex: none; width: 5.2em; white-space: nowrap; color: var(--sub); font-size: 13px; }   /* 文字の大きさは表（13px）に合わせる */
+.chip { flex: none; white-space: nowrap; border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 1px 9px; font-size: 13px; }
+.chip:hover { border-color: var(--accent); }
+.chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+/* サムネイルの大きさ（小・中・大・特大） */
+body[data-size="s"] .grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+body[data-size="s"] .card .ph { height: 150px; }
+body[data-size="s"] .card .cells { display: none; }
+body[data-size="m"] .grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+body[data-size="m"] .card .ph { height: 210px; }
+body[data-size="l"] .grid { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+body[data-size="l"] .card .ph { height: 300px; }
+body[data-size="xl"] .grid { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+body[data-size="xl"] .card .ph { height: 420px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.seg button { border: 0; background: var(--panel); padding: 1px 11px; font-size: 13px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button:hover { background: var(--accent-bg); }
+.seg button.on { background: var(--accent); color: var(--accent-text); }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.card[hidden] { display: none; }
+/* 学習モード：写真ごとに距離の判断と、距離・向きの答えのボタンを出す（青＝ツールの判定、緑＝付けた答え） */
+.learnp { display: none; padding: 0 10px 10px; font-size: 12px; }
+body.learnmode .learnp { display: block; }
+.learnp ol { display: none; }   /* 学習モードのカードには距離の判断の一覧を出さない（2026-10-21 ユーザーの要望。拡大表示と判定シートには出す） */
+.learnp .lab { color: var(--muted, #888); font-size: 11px; margin: 4px 0 2px; }
+/* 答えのボタンはどの行も横 6 個にそろえる（2026-10-23 ユーザーの要望）。カードが狭い時は 5 個 */
+.card .learnp { container-type: inline-size; }   /* カードの幅で並べ方を変える（拡大表示の答えの欄は中身の幅で決まるので付けない。付けると幅が 0 に潰れる） */
+.learnp .ans { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+@container (max-width: 330px) { .learnp .ans { grid-template-columns: repeat(5, 1fr); } }
+@container (max-width: 240px) { .learnp .ans { grid-template-columns: repeat(3, 1fr); } }   /* 写真サイズ「中」のカードは狭いので 3 個 */
+@container (max-width: 140px) { .learnp .ans { grid-template-columns: repeat(2, 1fr); } }   /* 「小」は 2 個 */
+.tag.a { color: #8a4b00; font-weight: 600; padding: 1px 4px; }   /* アクション */
+.learnp .ans button { padding: 5px 0; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: clip; min-width: 0; word-break: keep-all; overflow-wrap: anywhere; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; color: inherit; line-height: 1.2; }
+.learnp .ans button small { display: block; font-size: 9.5px; color: #1f55a8; }
+.learnp .ans button.tool { background: #d6e8ff; border: 2px solid #2f6fd0; color: #1a1a1a; }
+.learnp .ans button.on { background: #22a06b !important; border-color: #22a06b; color: #fff; }
+.learnp .ans button.on small { color: #e6fff0; }
+.card.answered { border-color: #22a06b; }
+.card.processed { border: 1px dashed #8a8f9c; }
+.learnp .procmark { font-size: 11px; color: #6b7080; margin: 2px 0 6px; }
+.learnbar { display: none; align-items: center; gap: 6px; margin-left: 8px; }
+body.learnmode .learnbar { display: inline-flex; }
+#shootfolder { width: 300px; padding: 4px 8px; font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: inherit; }
+#ask-claude { border-color: #e08a00; color: #b86e00; font-weight: 600; }
+#sendres { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; z-index: 40; }
+#sendres.open { display: flex; }
+#sendres .box { background: var(--panel); color: inherit; border-radius: 10px; padding: 18px 20px; width: min(760px, 92vw); max-height: 80vh; overflow: auto; }
+#sendres h3 { margin: 0 0 8px; font-size: 16px; }
+#sendres table { border-collapse: collapse; width: 100%; font-size: 13px; }
+#sendres td, #sendres th { border-bottom: 1px solid var(--line); padding: 5px 6px; text-align: left; vertical-align: top; }
+#sendres .why { color: var(--sub); font-size: 11.5px; }
+.learnp textarea { width: 100%; box-sizing: border-box; margin-top: 6px; font: inherit; font-size: 12px; padding: 5px 6px;
+  border: 1px solid var(--line); border-radius: 6px; resize: vertical; min-height: 30px; background: var(--panel); color: inherit; }
+.card.ans-err { border-color: #d33; background: #fee; }
+.card { position: relative; }
+.selbar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-top: 6px; padding-top: 8px;
+  border-top: 1px solid var(--line); }
+.selbar .btn { padding: 4px 12px; font-size: 13px; }
+.selbar #open-other { margin-left: 12px; }
+.selbar #readme-btn { margin-left: auto; display: inline-block; color: inherit; text-decoration: none; line-height: normal; }   /* 説明書と CSV は右端 */
+.card .ph { display: block; position: relative; width: 100%; height: 210px; background: var(--bg); border: 0; padding: 0; }
+/* 6分割線（写真の縦・横をそれぞれ6等分） */
+svg.g6 { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: none; }
+body.grid6 svg.g6 { display: block; }
+svg.g6 .s { display: none; }
+svg.g6 .l { stroke: #ff2a2a; stroke-width: 1; }
+.card svg.g6 .l { stroke-width: .65; }
+/* 人物・顔認識枠 */
+svg.ovl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: none; }
+body.showov svg.ovl, body.showpts svg.ovl { display: block; }
+body:not(.showov) svg.ovl rect, body:not(.showov) svg.ovl polygon { display: none; }   /* 人物・顔認識枠：人物の枠・頭の範囲 */
+body:not(.showpts) svg.ovl .pt { display: none; }                                      /* 骨格認識点：顔や体の点 */
+svg.ovl rect, svg.ovl polygon { fill: none; stroke-width: 2; }
+svg.ovl .person { stroke: #00b4ff; }
+svg.ovl .head { stroke: #ff9f1a; stroke-dasharray: 6 4; }
+svg.ovl .pt { fill: #ffe14d; stroke: #333; stroke-width: 1; }
+.card svg.ovl rect, .card svg.ovl polygon { stroke-width: 1.2; }   /* 一覧のサムネイルはさらに細く（拡大表示は 1 のまま） */
+.switch { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 4px 2px; font-size: 13px; }
+.switch .track { position: relative; width: 36px; height: 20px; border-radius: 10px; background: var(--line); transition: background .15s; }
+.switch .knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: left .15s; }
+.switch .state { width: 2.2em; text-align: left; color: var(--sub); font-size: 13px; font-weight: 600; }
+.switch[aria-checked="true"] .track { background: var(--accent); }
+.switch[aria-checked="true"] .knob { left: 18px; }
+.switch[aria-checked="true"] .state { color: var(--accent); }
+.card .ph img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.card .cap { padding: 8px 10px 10px; }
+.card .fnrow { display: flex; align-items: baseline; gap: 8px; }
+.card .fn { flex: 1; min-width: 0; font-size: 12px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .tags { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin-top: 4px; }
+.tag { border-radius: 5px; padding: 1px 8px; font-size: 13px; font-weight: 600; }
+.tag.d { border: 1px solid var(--line); }
+.tag.o { background: var(--accent-bg); color: var(--accent); }
+.tag.g { color: var(--sub); font-weight: 400; padding: 1px 4px; }   /* 目線 */
+.tag.e { color: #6a3fa0; font-weight: 600; padding: 1px 4px; }   /* 表情（作り込み） */
+.tag.m { color: #9a5a1e; font-weight: 600; padding: 1px 4px; }   /* 雰囲気（Beta） */
+.tag.m:empty { display: none; }
+.tag.g.yes { color: var(--text); font-weight: 600; }
+.card .cells { flex: none; margin-left: auto; font-size: 13.5px; font-weight: 600; color: var(--sub); font-variant-numeric: tabular-nums; }
+.card.wait .tags { color: var(--faint); font-size: 12px; }
+.card.err .tags { color: var(--err); font-size: 12px; }
+
+/* 拡大表示 */
+#lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.82); display: none;
+  align-items: center; justify-content: center; flex-direction: column; gap: 10px; z-index: 20; padding: 24px; }
+#lightbox.open { display: flex; }
+#lightbox .lb-stage { position: relative; flex: 1; min-height: 0; width: 100%; }
+/* 前・次の写真ボタン（画面の左右端） */
+#lightbox .lb-nav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 1;
+  width: 48px; height: 72px; border: 0; border-radius: 10px; background: rgba(0,0,0,.35); color: #fff;
+  font-size: 40px; line-height: 1; padding: 0 0 6px; opacity: .7; }
+#lightbox .lb-nav:hover { opacity: 1; background: rgba(0,0,0,.6); }
+#lightbox .lb-nav:disabled { visibility: hidden; }
+#lightbox .lb-nav.prev { left: 12px; }
+#lightbox .lb-nav.next { right: 12px; }
+#lightbox .lb-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#lightbox .lb-bar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: center; }
+#lightbox .lb-cap { color: #eee; font-size: 14px; }
+#lightbox .lb-info { color: #aaa; font-size: 12px; font-variant-numeric: tabular-nums; }
+#lightbox .lb-lab { color: #bbb; font-size: 12px; margin-right: -10px; }
+#lightbox .switch { color: #ddd; padding: 4px 0; }
+/* 拡大表示の「表情の判断」（2026-10-23 までは距離の判断。距離の判断は判定シートに出す） */
+#lightbox .lb-why { color: #ddd; font-size: 13px; line-height: 1.7; max-width: min(960px, 100%); cursor: default; }
+#lightbox .lb-why:empty { display: none; }
+#lightbox .lb-info { display: none; }   /* 拡大表示に画素数・ファイルの大きさは出さない（2026-10-21 ユーザーの要望） */
+#lightbox .lb-learn { background: var(--panel); color: var(--text); border-radius: 10px; padding: 8px 12px; margin-top: 8px;
+  max-width: min(1100px, 100%); max-height: 34vh; overflow: auto; cursor: default; }
+#lightbox .lb-learn:empty { display: none !important; }
+/* 拡大表示では、項目名とボタンを横に並べて広く使う */
+body.learnmode #lightbox .lb-learn:not(:empty) { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; align-items: center; padding: 6px 12px; }
+#lightbox .lb-learn .lab { margin: 0; font-size: 12px; color: var(--sub); }
+#lightbox .lb-learn .ans { display: flex; flex-wrap: wrap; gap: 4px; }
+#lightbox .lb-learn .ans button { padding: 1px 10px; min-width: 4.5em; line-height: 1.35; font-size: 12px; }   /* 縦は約半分（「ツール」の印は横に並べる） */
+#lightbox .lb-learn .ans button small { display: inline; margin-left: 4px; font-size: 9.5px; }
+#lightbox .lb-learn .ans button.tool, #lightbox .lb-learn .ans button.on { border-width: 1px; }
+#lightbox .lb-learn textarea { min-height: 0; height: 24px; padding: 2px 8px; font-size: 12px; }
+#lightbox .lb-learn textarea, #lightbox .lb-learn .procmark { grid-column: 1 / -1; }
+#lightbox .lb-why b { color: #aaa; font-weight: 600; margin-right: 10px; }
+#lightbox .lb-why ol { display: inline; margin: 0; padding: 0; list-style: none; counter-reset: why; }
+#lightbox .lb-why li { display: inline; counter-increment: why; margin-right: 16px; }
+#lightbox .lb-why li::before { content: counter(why) ". "; color: #999; }
+#lightbox .switch .track { background: rgba(255,255,255,.3); }
+#lightbox .switch[aria-checked="true"] .track { background: var(--accent); }
+#lightbox .switch .state { color: #bbb; }
+#lightbox .switch[aria-checked="true"] .state { color: #fff; }
+
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--text); color: var(--bg);
+  padding: 8px 16px; border-radius: 8px; font-size: 13px; display: none; z-index: 30; }
+
+@media (max-width: 640px) {
+  header, main { padding-left: 16px; padding-right: 16px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  .card .ph { height: 170px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <section id="drop">
+    <h1 class="title">4角度6距離判定ツール</h1>
+    <p class="big" id="drop-title">写真・フォルダをここにドロップ</p>
+    <div class="actions">
+      <button class="btn primary" id="pick-folder"><span class="t1">写真・フォルダをここにドロップ</span><span class="t2">またはクリックして写真を選ぶ</span></button>
+    </div>
+    <p class="lead">ポートレート写真の<b>距離</b>（顎上〜風景）と<b>向き</b>（前・後・左・右）を自動で判定します。<br>
+      結果は枚数表と写真の一覧で確かめられ、絞り込んだ写真だけをまとめて保存することも出来ます。</p>
+    <div class="start-opts">
+    <div class="start-mode">
+      <span>判定モード</span><span class="optseg" id="modeseg" role="group" aria-label="判定モード"><button data-m="lite" title="距離と向きだけを判定する（目線・アクション・表情・雰囲気などは出さない。約 1.7 倍速い）。距離・向きの結果はフルバージョンと同じ">簡易版</button><button data-m="full" title="距離・向きに加えて、目線・アクション・表情・雰囲気・陽陰まで判定する">フルバージョン</button></span></div>
+    <div class="start-device" title="人物・骨格とアクションの判定を、GPU と CPU のどちらで計算するか（判定の結果は同じで、速さだけが変わります）">
+      <span>GPU</span>
+      <span class="optseg devseg" data-for="devsel" role="group" aria-label="GPU"><button data-v="auto" title="GPU と CPU の速いほうを使う">自動</button><button data-v="gpu" title="GPU で計算する">GPU</button><button data-v="cpu" title="CPU だけで計算する">CPU</button></span><select class="sel" id="devsel" hidden style="display:none"><option value="auto">自動（速いほうを使う）</option><option value="gpu">GPU を使う</option><option value="cpu">CPU だけで計算する</option></select>
+      <span id="devnow"></span></div>
+    </div>
+    <div class="intro">
+      <div class="col">
+        <div class="hd">判定できること</div>
+        <ul>
+          <li><b>4 角度</b>：前・後・左・右</li>
+          <li><b>6 距離</b>：5 顎上・4 鎖骨上・2 胸上・1.5 膝上・0.5 全身・0.2 風景</li>
+          <li class="full"><b>目線</b>：有・無（カメラと目が合っているか）</li>
+          <li class="full"><b>アクション</b>（Beta 版）：座る・寝る・歩く・走る・ジャンプ・登る・振り返る</li>
+          <li class="full"><b>表情</b>（Beta 版）：キメ顔・ややキメ・自然・やや脱力・脱力と、笑顔（笑っていない・微笑む・笑う）</li>
+          <li class="full"><b>雰囲気</b>（Beta 版）：素直・まっすぐ、凛、色気、親近感、柔らか・穏やか、明るさ・元気、無邪気・幸福、はにかみ、甘え・お茶目、くつろぎ、アンニュイ、まどろみ（多くて 2 つ）</li>
+          <li class="full"><b>見方</b>（Beta 版）：物思い・観察・意識して見る・ただ見ている・ぼんやり</li>
+          <li class="full"><b>陽陰</b>（Beta 版）：陽・やや陽・中間・やや陰・陰（意識が外へ開くか、内へ沈むか）</li>
+        </ul>
+      </div>
+      <div class="col">
+        <div class="hd">ツールでできること</div>
+        <ul>
+          <li><b>枚数表と写真一覧</b>：判定結果ごとに絞り込んで見る</li>
+          <li><b>人物検出結果の表示</b>：人物の枠・頭の枠・顔や体の点と 6 分割線を写真に重ねる</li>
+        </ul>
+      </div>
+    </div>
+    <p class="note">・JPEG・PNG などの画像に対応（長辺 800px 以上を推奨。RAW・HEIC は判定できません）<br>
+      ・写真はこのブラウザの中で判定するだけで、どこにも送りません<br>
+      ・元の写真に変更を加えたり、削除したりすることは一切ありません</p>
+    <p class="readme-foot"><a class="readme" href="README.html" target="_blank" rel="noopener" title="使い方・判定基準・リファレンス（別のタブで開く）">Readme</a>
+      <span class="pill learn">読み込み中…</span></p>
+    <div class="start-models" id="start-models" title="判定に使っているモデル・ツール"></div>
+    <p class="web-legal"><a href="terms.html" target="_blank" rel="noopener">利用規約</a><a href="privacy.html" target="_blank" rel="noopener">プライバシーポリシー</a><a href="licenses.html" target="_blank" rel="noopener">ライセンス</a></p>
+    <input type="file" id="in-files" accept="image/*" multiple hidden>
+  </section>
+
+  <section id="progress">
+    <div class="bar"><div class="fill" id="fill"></div></div>
+    <div class="text" id="ptext"></div>
+  </section>
+
+  <section id="result">
+    <div class="panel top">
+      <button class="mini-btn" id="minibtn" type="button" title="メニューを小さく／全部表示"></button>
+      <div class="blk blk-sum"><div class="scroll" id="sum" title="数字をクリックでその写真だけ表示"></div>
+        </div>
+      <div class="blk blk-filter">
+      <div class="frow" id="fd"><span class="label">距離</span></div>
+      <div class="frow" id="fo"><span class="label">向き</span></div>
+      <div class="frow" id="fg" title="カメラ（見ている人）と目が合っているか"><span class="label">目線</span></div>
+      <div class="frow" id="fa" title="被写体が何をしているか（Beta 版。1 枚に複数付くことがある）"><span class="label">アクション</span></div>
+      <div class="frow" id="fe" title="表情（Beta 版）：キメ顔＝カメラを意識したすまし顔／自然な表情＝作っていない素直な表情／脱力＝気の抜けた素の顔（半目・口がぽかんなど）"><span class="label">表情</span></div>
+      <div class="frow" id="fm" title="雰囲気（Beta 版）：写真の雰囲気（気持ち）。当てはまりそうな言葉が付いた写真で絞り込む"><span class="label">雰囲気</span><span class="chips"></span></div>
+      <div class="frow" id="fv" title="見方（Beta 版）：意識の向き"><span class="label">見方</span></div>
+      <div class="frow" id="fy" title="陽陰（Beta 版）：意識が外へ開くか、内へ沈むか。陰の顔＝表情が自然〜脱力で、陽陰がやや陰〜陰"><span class="label">陽陰</span></div>
+      <div class="frow" id="fs" title="笑顔（Beta 版）：笑っていない・微笑む・笑う"><span class="label">笑顔</span></div>
+      </div>
+      <div class="blk blk-view">
+        <div class="vrow"><span class="label">6分割線</span><button class="switch" id="g6" role="switch" aria-checked="false" aria-label="6分割線" title="写真の縦・横を6等分する線を表示">
+          <span class="track"><span class="knob"></span></span><span class="state">OFF</span></button></div>
+        <div class="vrow"><span class="label">人物・顔認識枠</span><button class="switch" id="ovsw" role="switch" aria-checked="false" aria-label="人物・顔認識枠" title="ツールが見つけた人物の枠（水色）と頭の範囲（橙）を表示">
+          <span class="track"><span class="knob"></span></span><span class="state">OFF</span></button></div>
+        <div class="vrow"><span class="label">骨格認識点</span><button class="switch" id="ptsw" role="switch" aria-checked="false" aria-label="骨格認識点" title="ツールが見つけた顔や体の点（黄）を表示">
+          <span class="track"><span class="knob"></span></span><span class="state">OFF</span></button></div>
+        <div class="vrow"><span class="label">写真サイズ</span><select class="sel" id="tsize" title="一覧の写真の大きさ"><option value="s">小</option><option value="m">中</option><option value="l">大</option><option value="xl">特大</option></select></div>
+        <div class="vrow"><span class="label">並び順</span><select class="sel" id="sortsel" title="撮影日は、写真に記録された撮影日時の順（判定が終わってから並べ替えます）">
+          <option value="taken:1">撮影日・古い順</option><option value="taken:-1">撮影日・新しい順</option>
+          <option value="name:1">名前 A→Z</option><option value="name:-1">名前 Z→A</option></select></div>
+      </div>
+      <div class="blk blk-btns selbar">
+        <div class="brow"><button class="btn" id="open-other" title="写真やフォルダを画面にドロップしても判定できます">別の写真を判定する</button><a class="btn" id="readme-btn" href="README.html" target="_blank" rel="noopener" title="使い方・判定基準・リファレンス（別のタブで開く）">Readme</a></div>
+        <div class="brow"><button class="btn" id="csv" disabled title="判定結果を CSV で保存">判定結果CSV保存</button><button class="btn" id="pdf" disabled title="写真 1 枚につき 1 ページの判定シート。表示している写真すべて">判定結果PDF保存</button></div>
+        <div class="brow optrow"><span class="label" title="人物・骨格とアクションの判定を、GPU と CPU のどちらで計算するか（判定の結果は同じで、速さだけが変わります）">GPU</span><span class="optseg devseg" data-for="devsel2" role="group" aria-label="GPU"><button data-v="auto" title="GPU と CPU の速いほうを使う">自動</button><button data-v="gpu" title="GPU で計算する">GPU</button><button data-v="cpu" title="CPU だけで計算する">CPU</button></span><select class="sel" id="devsel2" hidden style="display:none" title="人物・骨格とアクションの判定を、GPU と CPU のどちらで計算するか（判定の結果は同じで、速さだけが変わります）"><option value="auto">自動</option><option value="gpu">GPU を使う</option><option value="cpu">CPU だけ</option></select></div>
+        <div class="brow optrow"><span class="label" title="フルバージョンにすると、簡易版で判定した写真に目線から下の判定を足す">判定モード</span><span class="optseg" id="modeseg2" role="group" aria-label="判定モード"><button data-m="lite" title="距離と向きだけを判定する（目線・アクション・表情・雰囲気などは出さない。約 1.7 倍速い）。距離・向きの結果はフルバージョンと同じ">簡易版</button><button data-m="full" title="距離・向きに加えて、目線・アクション・表情・雰囲気・陽陰まで判定する">フルバージョン</button></span></div>
+        <div class="brow"><span class="label">学習モード</span><button class="switch" id="learnsw" role="switch" aria-checked="false" aria-label="学習モード" title="写真ごとに、正しい距離・向きを選んで答えを付ける（押すとすぐ保存）&#10;青＝ツールの判定、緑＝付けた答え">
+          <span class="track"><span class="knob"></span></span><span class="state">OFF</span></button></div>
+        <div class="brow learnrow"><span class="learnbar"><input id="shootfolder" placeholder="撮影フォルダのパス（例：D:\写真\2025-09-20 撮影）" title="この写真の撮影フォルダのパス（エクスプローラーのアドレス欄をコピーして貼り付け）。答えと一緒に送ります">
+          <button class="btn" id="send-ans" title="付けた答え（距離・向き・アクション・表情・メモ）を、撮影フォルダ名つきでまとめて保存する（Claude が見て判定を直すのに使う）">学習結果保存</button><button class="btn" id="ask-claude" hidden title="送った答えを Claude に見てもらう依頼文をコピーする（チャットに貼り付けて送る）">Claude に頼む</button></span></div>
+        <div class="brow betarow"><div class="beta-note beta-corner" title="アクションから下の項目の判定は試し中です。答えを集めて当たりを良くしていきます">アクション以下は Beta 版</div></div>
+      </div>
+    </div>
+    <div class="grid" id="grid"></div>
+  </section>
+</main>
+
+<div id="lightbox"><div class="lb-stage"><img alt=""></div>
+  <button class="lb-nav prev" id="lb-prev" title="前の写真（←）">&#x2039;</button>
+  <button class="lb-nav next" id="lb-next" title="次の写真（→）">&#x203A;</button><div class="lb-bar"><span class="lb-cap"></span><span class="lb-info"></span><span class="lb-lab">6分割線</span><button class="switch" id="lb-g6" role="switch" aria-checked="false" aria-label="6分割線"><span class="track"><span class="knob"></span></span><span class="state">OFF</span></button><span class="lb-lab">人物・顔認識枠</span><button class="switch" id="lb-ovsw" role="switch" aria-checked="false" aria-label="人物・顔認識枠"><span class="track"><span class="knob"></span></span><span class="state">OFF</span></button><span class="lb-lab">骨格認識点</span><button class="switch" id="lb-ptsw" role="switch" aria-checked="false" aria-label="骨格認識点"><span class="track"><span class="knob"></span></span><span class="state">OFF</span></button></div><div class="lb-why"></div><div class="lb-learn learnp"></div></div>
+<div id="toast"></div>
+<div id="sendres"><div class="box"></div></div>
+
+<script>
+"use strict";
+const IMG_EXT = /\.(jpe?g|png|webp|bmp|tiff?)$/i;
+let PARALLEL = 4;                 // 同時に判定する枚数（起動時にサーバー側の同時処理数に合わせる）
+let D_ORDER = ["5顎上", "4鎖骨上", "2胸上", "1.5膝上", "0.5全身", "0.2風景", "判定不可"];
+const O_MAIN = ["前", "後", "左", "右"];
+let items = [];                   // {name, file, card, status, o, d, cells}
+let runId = 0;
+const st = { o: "", d: "", g: "", a: "", e: "", m: "", v: "", y: "", s: "" };
+const E_MAKE = ["キメ顔", "ややキメ", "自然", "やや脱力", "脱力", "判定不可"], E_SMILE = ["笑っていない", "微笑む", "笑う", "判定不可"];   // 表情（5 段の作り込み・笑顔）
+// 表情の 5 段（2026-10-23）：サーバーの ex.level。古い言葉（自然な表情・自然な脱力・気の抜けた顔）は読み替える
+const E_OLD = { "自然な表情": "自然", "自然な脱力": "自然", "気の抜けた顔": "脱力" };
+const lev = ex => { ex = ex || {}; const v = ex.level || ex.make; return v ? (E_OLD[v] || v) : ""; };
+// 雰囲気（試し中。2026-10-21 見直し21・22 でユーザーと決めた言葉）。いくつでも選べる
+// ボタンが 1 行に収まるよう短い言葉に（2026-10-21 ユーザーの要望）
+// 雰囲気（気持ち）と見方（意識の向き）は別の行（2026-10-21 見直し23：答えの6割で両方を組み合わせて付けていた）。答えはどちらも mood に「／」区切りで入れる
+const MOOD_FEEL = ["素直・まっすぐ", "凛", "色気", "親近感", "柔らか・穏やか", "明るさ・元気", "無邪気・幸福", "はにかみ", "甘え・お茶目",
+  "くつろぎ", "アンニュイ", "まどろみ", "どれでもない", "判定不可", "人以外"];
+// 見方の「どれでもない」「判定不可」は、雰囲気のものと区別するため「見方:」を付けて残す（ボタンの字には出さない）
+const MOOD_VIEW = ["物思い", "観察", "意識して見る", "ただ見ている", "ぼんやり", "見方:どれでもない", "見方:判定不可"];
+const FEEL_SP = ["どれでもない", "判定不可"], VIEW_SP = ["見方:どれでもない", "見方:判定不可"];
+const MOOD = MOOD_FEEL.concat(MOOD_VIEW);
+// 学習モードのボタンに出す短い言葉（横 6 個で 1 行に収まるよう 4 文字ほど。2026-10-23 ユーザーの要望）。答えとして残す言葉は元のまま、詳しくはカーソルで
+const BTN_SHORT = { "素直・まっすぐ": "素直", "柔らか・穏やか": "柔らか", "明るさ・元気": "明るさ", "無邪気・幸福": "無邪気", "甘え・お茶目": "甘え",
+  "どれでもない": "該当なし", "見方:どれでもない": "該当なし", "見方:判定不可": "判定不可", "意識して見る": "意識して", "ただ見ている": "ただ見る", "笑っていない": "笑わない" };
+const btnLabel = v => BTN_SHORT[v] || v;
+// 陽陰（試し中）：エネルギーが外へ開く（陽）か、内へ沈む（陰）か。暗い・ネガティブの意味ではない（2026-10-23）
+const YY = ["陽", "やや陽", "中間", "やや陰", "陰", "判定不可"];
+const YY_TIP = "エネルギーの向きだけで決める（作っているかどうかは表情の行で答える）。陽＝意識が外（カメラ・撮影者・周りの環境）へ開いている：弾ける笑顔・爆笑・驚き・はっちゃけた動き／陰＝意識が内（自分の内面・思考・その場の空気）へ沈んでいる：物思い・真剣な眼差し・ふとした佇まい・脱力感・伏し目。暗い・ネガティブの意味ではない";
+// 表情の 5 段の説明（2026-10-23：オン／オフの軸）
+const EM_TIP = "カメラへの意識（オン／オフ）で決める。キメ顔＝オン：こう見られたいと作った顔（口元・目元に力、構えている）／自然＝オフ：カメラを忘れた素の顔で、表情が動いている／脱力＝オフで、力みが抜けて表情が止まっている。内向き・外向き（陰・陽）は陽陰の行で答える";
+const MOOD_TIP = {   // カーソルを乗せた時の説明（見直し21・22 のユーザーの答えから）
+  "素直・まっすぐ": "飾らずにカメラとまっすぐ向き合っている。強い表情はない",
+  "凛": "凛とした強い眼差し。媚びない・引き締まった顔、少し力が入っている",
+  "色気": "色気・艶。大人っぽく、見る人を引き込む（目元・唇・体のラインなど）",
+  "親近感": "見ていて親近感がわく。くつろいで、すぐそばで話を聞いてくれているような顔（頬杖・腕に顔を乗せてこちらを見るなど）",
+  "くつろぎ": "くつろぎ。意識ははっきりしていて、気持ちよさそうにゆったりしている（目は開いている）",
+  "柔らか・穏やか": "柔らかさ・穏やか。カメラを見た控えめな微笑み、静かで優しい空気",
+  "明るさ・元気": "明るさ・親しみ・元気。カメラに笑いかける、歯を見せたはっきりした笑顔",
+  "無邪気・幸福": "無邪気な笑い・こらえきれない笑い・幸福感・大笑い。目を細めて思わず笑っている",
+  "はにかみ": "はにかみ・照れ。恥ずかしそうに笑う",
+  "甘え・お茶目": "甘え・お茶目・遊び心。少しふざけた、甘えたような顔やポーズ",
+  "まどろみ": "まどろみ・安らぎ・無防備。目を閉じる・眠りに落ちそう（笑っていれば「明るさ・元気」）",
+  "物思い": "物思い。目の前に何もない遠く（心の中）を見ている",
+  "観察": "観察。目の前のものを見ている（物思いではない）",
+  "意識して見る": "遠くを見通す・意識して見ている（ぼんやりより、はっきり見ている）",
+  "ただ見ている": "ただ見ているだけ。何かを見ているが、特別な雰囲気・感情はない",
+  "アンニュイ": "アンニュイ。物憂げで気だるい（意識は起きているが、関心が外に向かない）",
+  "ぼんやり": "ぼんやり。見ているようで見ていない、焦点が合わず意識が薄い",
+  "どれでもない": "どの雰囲気にも当てはまらない（言葉があればメモ欄へ。見方はそのまま選べます）",
+  "人以外": "人が写っていない写真（猫・物・像など）",
+  "判定不可": "顔が小さい・隠れている・後ろ向きなどで、雰囲気を読み取れない",
+  "見方:どれでもない": "どの見方にも当てはまらない（言葉があればメモ欄へ）",
+  "見方:判定不可": "目元が見えないなどで、見方を読み取れない",
+};
+const MOOD_LONG = { "凛・色気": "凛／色気", "柔らかさ・穏やか": "柔らか・穏やか", "無邪気な笑い・幸福感": "無邪気・幸福", "まどろみ・安らぎ": "まどろみ", "ぼんやり・アンニュイ": "アンニュイ／ぼんやり", "親しみ・近さ": "親近感" };   // 見直しフォルダの名前の言葉
+// キメ度（参考）：決まりの判定に添える度合い（2026-10-23）
+const kimeText = ex => (ex && ex.kime != null && (ex.make === "キメ顔" || ex.make === "自然な表情")) ? `（キメ度${Math.round(ex.kime * 100)}%）` : "";
+const moodText = m => [...((m || {}).feel || []), ...((m || {}).view || [])].join("／");   // 雰囲気と見方の言葉（表示・答えの形）
+// 学習モードの青い枠：ツールの判定（雰囲気 Beta）。判定が無い時は、見直しフォルダの小分けの名前の言葉
+const toolMoodOf = it => {
+  const m = (it.tool || it).mood;
+  if (!m || !("p" in m)) return toolMood(it);   // 雰囲気の判定が無い（前の版の結果）時は、見直しフォルダの小分けの名前
+  if (!Object.keys(m.p || {}).length) return "判定不可／見方:判定不可";   // 顔が測れなかった写真
+  return [...((m.feel || []).length ? m.feel : ["どれでもない"]), ...((m.view || []).length ? m.view : ["見方:どれでもない"])].join("／");
+};
+const toolMood = it => { const m = String(it.name || "").split("/").map(x => x.match(/^\d\d_(.+)$/)).find(Boolean); if (!m) return ""; const v = MOOD_LONG[m[1]] || m[1]; return v.split("／").every(x => MOOD.includes(x)) ? v : ""; };   // 「／」区切り（凛・色気は 2 つとも）   // 見直しフォルダの小分けの言葉
+const G_ORDER = ["有", "無", "判定不可"];   // 目線
+const G_TAG = { "有": "目線有", "無": "目線無", "判定不可": "目線?" };
+const A_ORDER = ["座る", "寝る", "歩く", "走る", "ジャンプ", "登る", "振り返る"];   // 笑う・微笑むは表情の「笑顔」へ（2026-10-21）   // アクション
+const $ = id => document.getElementById(id);
+
+// ---- 学習の状態・生存確認（画面を閉じるとサーバーは自動で終わる）
+const setLearn = (text, tip = "") => document.querySelectorAll(".learn").forEach(e => { e.textContent = text; e.title = tip; });
+fetch("/api/status").then(r => r.json()).then(s => { setLearn(s.learn, s.learn_title || ""); if (s.workers > 0) PARALLEL = s.workers;
+  const m = $("models"); if (m && s.models) { m.innerHTML = ""; for (const [k, v] of s.models) { const d = document.createElement("div"); d.innerHTML = `${k}：<b></b>`; d.querySelector("b").textContent = v; m.appendChild(d); } }
+  const sm = $("start-models"); if (sm && s.models) { sm.innerHTML = '<div class="ttl">判定に使っているモデル・ツール</div>'; for (const [k, v] of s.models) { const d = document.createElement("div"); d.textContent = `${k}：${v}`; sm.appendChild(d); } } })
+  .catch(() => setLearn("判定サーバーに接続できません"));
+const PAGE_ID = Math.random().toString(36).slice(2, 12);
+const ping = () => fetch("/api/ping?id=" + PAGE_ID).catch(() => {});
+ping(); setInterval(ping, 20000);
+// タブを閉じたらすぐ知らせる（サーバーは数秒後に終了。再読み込みならそのまま続く）
+addEventListener("pagehide", () => navigator.sendBeacon("/api/bye", PAGE_ID));
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.style.display = "none", 3500);
+}
+
+// ---- 写真の受け取り（ボタン・ドロップ。フォルダは中まで探す）
+$("pick-folder").onclick = $("open-other").onclick = () => $("in-files").click();   // 写真を選ぶ（複数可。フォルダはドロップで）
+$("in-files").onchange = e => { start([...e.target.files].map(f => ({ file: f, path: f.name }))); e.target.value = ""; };
+
+const drop = $("drop");
+let draggingOut = false;   // 画面の写真を外へドラッグ中（新しい写真のドロップと区別する）
+["dragenter", "dragover"].forEach(t => document.addEventListener(t, e => {
+  e.preventDefault(); if (!draggingOut) drop.classList.add("over");
+}));
+["dragleave", "drop"].forEach(t => document.addEventListener(t, e => {
+  if (t === "dragleave" && e.relatedTarget) return;
+  e.preventDefault(); drop.classList.remove("over");
+}));
+document.addEventListener("drop", async e => {
+  if (draggingOut) return;
+  const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  const list = [];
+  for (const en of entries) await walk(en, "", list);
+  start(list);
+});
+function walk(entry, prefix, list) {
+  return new Promise(resolve => {
+    if (entry.isFile) {
+      entry.file(f => { list.push({ file: f, path: prefix + f.name }); resolve(); }, () => resolve());
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader(), all = [];
+      const read = () => reader.readEntries(async ents => {
+        if (!ents.length) { for (const c of all) await walk(c, prefix + entry.name + "/", list); resolve(); }
+        else { all.push(...ents); read(); }
+      }, () => resolve());
+      read();
+    } else resolve();
+  });
+}
+
+// 進み具合の高さぶん、固定したメニューを下げる。文字が出ると高さが変わるので、変わるたびに測り直す（2026-11-28 メニューが半分隠れていた）
+new ResizeObserver(() => {
+  const h = $("progress").offsetHeight;
+  if (h) document.body.style.setProperty("--ph", (h + 4) + "px");
+}).observe($("progress"));
+// ---- 判定
+async function start(list) {
+  // ファイル名順なら、読み込んだ時点で昇順・降順に並べておく（撮影日順は判定の後に並べ替える）
+  const images = list.filter(x => IMG_EXT.test(x.path)).sort((a, b) => (sortKey === "name" ? sortDir : 1) * a.path.localeCompare(b.path, "ja"));
+  const skipped = list.length - images.length;
+  if (!images.length) { toast(skipped ? "判定できる画像がありません（RAW などは判定できません）" : "写真が見つかりません"); return; }
+  const my = ++runId;
+  items.forEach(it => it.thumb && URL.revokeObjectURL(it.thumb));
+  $("grid").innerHTML = ""; st.o = st.d = "";
+  document.body.classList.add("has-result", "running");
+  $("csv").disabled = true; $("pdf").disabled = true;
+
+  items = images.map(x => ({ name: x.path, file: x.file, status: "wait" }));
+  preloaded.clear();
+  const frag = document.createDocumentFragment();
+  for (const it of items) { it.card = makeCard(it); frag.appendChild(it.card); }
+  $("grid").appendChild(frag);
+  refresh();
+
+  await loadKnown();   // 前に答えた写真の答え（判定の表示に使う）
+  let next = 0, done = 0;
+  const worker = async () => {
+    while (next < items.length && my === runId) {
+      const it = items[next++];
+      // たまに通信などで失敗することがあるので、失敗したら少し待って2回までやり直す
+      for (let tryNo = 0; tryNo < 3 && my === runId; tryNo++) {
+        try {
+          await judgeOne(it, liteMode);
+          break;
+        } catch (err) {
+          Object.assign(it, { status: "err", error: `${err.name}: ${err.message}` });
+          console.warn("判定に失敗", it.name, `${tryNo + 1}回目`, it.error);
+          await new Promise(r => setTimeout(r, 500 * (tryNo + 1)));
+        }
+      }
+      if (my !== runId) return;
+      done++; paint(it); progress(done); refreshSoon();
+    }
+  };
+  progress(0);
+  await Promise.all(Array.from({ length: PARALLEL }, worker));
+  if (my !== runId) return;
+  document.body.classList.remove("running");
+  fetch("/api/release", { method: "POST" }).catch(() => {});   // 判定が終わったら、判定の作業のメモリを空ける
+  $("csv").disabled = false; $("pdf").disabled = false;
+  if (sortKey !== "name") sortItems();   // 撮影日順は、撮影日時がそろった判定の後に並べ替える
+  $("shootfolder").value = ""; locateFolder();   // 新しく判定した写真の撮影フォルダを探す
+  refresh();
+  const errs = items.filter(i => i.status === "err").length;
+  toast(errs ? `判定が終わりました（${errs} 枚は判定できませんでした）` : "判定が終わりました");
+}
+
+// 1 枚を判定して結果を入れる。lite：簡易版（距離・向きだけ）
+async function judgeOne(it, lite) {
+  const res = await fetch(lite ? "/api/judge?mode=lite" : "/api/judge", { method: "POST", body: it.file });
+  // 測れなかった数値（NaN・Infinity）が入っていても読めるように、null に置き換えてから読む（2026-10-21）
+  const r = await res.text().then(t => JSON.parse(t.replace(/(?<=[:\[,]\s*)-?(?:NaN|Infinity)(?=\s*[,}\]])/g, "null")))
+    .catch(() => ({ ok: false, error: `応答が不正です（HTTP ${res.status}）` }));
+  if (!r.ok) throw new Error(r.error || "判定に失敗");
+  // 向きの「人物なし」「顔なし」は、画面では「判定不可」にまとめる（どちらも向きを決められない写真）
+  const o = (r.o === "人物なし" || r.o === "顔なし") ? "判定不可" : r.o;
+  delete it.tool; delete it.known;   // 前の答えは、新しい判定の上にもう一度重ねる
+  Object.assign(it, { status: "done", lite: !!r.lite, o, d: r.d, g: r.lite ? "" : r.g ?? "判定不可", a: r.a || [], a_why: r.a_why || {}, a_sc: r.a_sc || {}, cells: r.cells, why: r.why || [], ov: r.ov, meas: r.meas, taken: r.taken || "", ex: r.ex || {}, mood: r.mood || {}, error: "" });
+  useKnown(it);
+}
+
+// ---- 判定モード：簡易版（距離・向きだけ）／フルバージョン。フルバージョンにした時は、簡易版で判定した写真に目線から下の判定を足す（骨格は測り直さない）
+let liteMode = false, fillRun = 0;
+function setLite(on, save = true) {
+  liteMode = on;
+  document.body.classList.toggle("lite", on);
+  document.querySelectorAll("#modeseg button, #modeseg2 button").forEach(b => { const sel = (b.dataset.m === "lite") === on; b.classList.toggle("on", sel); b.setAttribute("aria-pressed", sel); });
+  if (save) try { localStorage.setItem("judgeMode", on ? "lite" : ""); } catch {}
+  if (on) { st.g = st.a = st.e = st.m = st.v = st.y = st.s = ""; }   // 隠した行の絞り込みは外す
+  try { refresh(); } catch {}   // 起動直後はまだ用意されていないので飛ばす
+  if (!on) fillFull();
+}
+async function fillFull() {
+  const my = ++fillRun, list = items.filter(i => i.status === "done" && i.lite);
+  if (!list.length || document.body.classList.contains("running")) return;
+  document.body.classList.add("running");
+  let next = 0, done = 0;
+  const show = () => { $("fill").style.width = (done / list.length * 100) + "%"; $("ptext").textContent = `目線から下を判定中 ${done} / ${list.length}`; };
+  show();
+  await Promise.all(Array.from({ length: PARALLEL }, async () => {
+    while (next < list.length && my === fillRun && !liteMode) {
+      const it = list[next++];
+      try { await judgeOne(it, false); } catch (err) { console.warn("判定に失敗", it.name, err); }
+      done++; paint(it); show(); refreshSoon();
+    }
+  }));
+  document.body.classList.remove("running");
+  fetch("/api/release", { method: "POST" }).catch(() => {});
+  if (my === fillRun) { refresh(); if (!liteMode) toast("目線から下の判定を足しました"); }
+}
+
+function progress(done) {
+  $("fill").style.width = (done / items.length * 100) + "%";
+  $("ptext").textContent = `${"判定中"} ${done} / ${items.length}`;
+}
+
+// ---- 写真カード（サムネイルは小さく作ってから表示。大きな写真でもブラウザが重くならないように）
+const thumbObserver = new IntersectionObserver(ents => ents.forEach(e => {
+  if (e.isIntersecting) { thumbObserver.unobserve(e.target); makeThumb(e.target._item); }
+}), { rootMargin: "400px" });
+function makeCard(it) {
+  const c = document.createElement("figure");
+  c.className = "card wait"; c.style.margin = "0";
+  c.innerHTML = `<button class="ph"><img alt=""></button>
+    <figcaption class="cap"><div class="fnrow"><div class="fn"></div><span class="cells"></span></div><div class="tags">判定待ち…</div></figcaption>`;
+  c.querySelector(".fn").textContent = it.name; c.querySelector(".fn").title = it.name;
+  c.querySelector(".ph").onclick = () => openLightbox(it);
+  c.querySelector("img").addEventListener("load", e => { setGrid(c.querySelector(".ph"), e.target); drawOverlay(c.querySelector(".ph"), e.target, it); });
+  enableDragOut(c.querySelector("img"), it);
+  c._item = it; thumbObserver.observe(c);
+  return c;
+}
+
+// ---- 写真を外へドラッグすると、元のファイル名・元の大きさで渡す（Chrome・Edge）
+// デスクトップやフォルダへは DownloadURL で。ほかの Web ツールへは、ブラウザが「画像の住所の最後」をファイル名にして渡すので、
+// 押した瞬間に元の写真を元のファイル名の住所（/held/<番号>/<元の名前>）で表示してからドラッグさせる（2026-10-28 ユーザーの要望）。
+// 右クリックの「名前を付けて画像を保存」も同じ理由で元の名前になる
+const baseName = it => it.name.split("/").pop();
+function originalUrl(it) { return it.fullUrl || (it.fullUrl = URL.createObjectURL(it.file)); }
+let heldSeq = 0;
+function heldUrl(it) {
+  // 元の写真をツールに預けて、元のファイル名の住所を返す（ツールは最後の 30 枚だけ覚えているので、古くなったら預け直す）
+  if (!it || !it.file) return "";
+  const item = it._item ? it._item() : it;
+  if (!item._held || heldSeq - item._heldSeq >= 25) {
+    const id = "h" + Date.now().toString(36) + (heldSeq++);
+    fetch(`/api/hold?id=${id}`, { method: "POST", body: item.file, headers: { "Content-Type": item.file.type || "image/jpeg" } }).catch(() => {});
+    item._held = `held/${id}/${encodeURIComponent(baseName(item))}`; item._heldSeq = heldSeq;
+    new Image().src = item._held;   // 先に読み込んでおく（ドラッグを始めた時に、もう表示できているように）
+  }
+  return item._held;
+}
+function enableDragOut(img, it) {
+  img.draggable = true;
+  const restore = () => { if (img.dataset.thumb) { img.src = img.dataset.thumb; delete img.dataset.thumb; } };
+  let hoverT = 0;
+  img.addEventListener("pointerenter", () => { clearTimeout(hoverT); hoverT = setTimeout(() => heldUrl(it), 200); });   // カーソルを乗せたら裏で用意
+  img.addEventListener("pointerleave", () => clearTimeout(hoverT));
+  img.addEventListener("pointerdown", e => {
+    const url = heldUrl(it);
+    if (url && !img.src.endsWith(url)) { if (!img.dataset.thumb) img.dataset.thumb = img.src; img.src = url; }
+    clearTimeout(img._heldT);
+    if (e.button === 2) img._heldT = setTimeout(restore, 120000);   // 右クリック：保存のメニューを選ぶ間は元の写真のまま
+  });
+  img.addEventListener("dragstart", e => {
+    draggingOut = true;
+    e.dataTransfer.effectAllowed = "copy";
+    e.dataTransfer.setData("DownloadURL", `${it.file.type || "image/jpeg"}:${baseName(it)}:${originalUrl(it)}`);
+  });
+  img.addEventListener("dragend", () => { draggingOut = false; restore(); });
+  img.addEventListener("pointerup", e => { if (e.button !== 2) setTimeout(restore, 0); });
+}
+async function makeThumb(it) {
+  try {
+    const bmp = await createImageBitmap(it.file, { resizeHeight: 420, resizeQuality: "medium" });
+    const cv = document.createElement("canvas"); cv.width = bmp.width; cv.height = bmp.height;
+    cv.getContext("2d").drawImage(bmp, 0, 0); bmp.close();
+    cv.toBlob(b => { it.thumb = URL.createObjectURL(b); it.card.querySelector("img").src = it.thumb; }, "image/jpeg", 0.85);
+  } catch { it.thumb = URL.createObjectURL(it.file); it.card.querySelector("img").src = it.thumb; }
+}
+function paint(it) {
+  const c = it.card, tags = c.querySelector(".tags");
+  c.classList.remove("wait", "err");
+  if (it.status === "err") { c.classList.add("err"); tags.textContent = "判定できませんでした"; tags.title = it.error || ""; return; }
+  const im = c.querySelector("img");
+  if (im.complete && im.naturalWidth) drawOverlay(c.querySelector(".ph"), im, it);   // サムネイルが先に出ていた時
+  tags.title = "";
+  tags.innerHTML = `<span class="tag d"></span><span class="tag o"></span><span class="tag g"></span><span class="tag a"></span><span class="tag e"></span><span class="tag m"></span>`;
+  const [tD, tO, tG, tA, tE, tM] = tags.children;
+  tM.textContent = [(it.mood || {}).yy, moodText(it.mood)].filter(Boolean).join("／");   // 陽陰・雰囲気（Beta）
+  tM.title = tM.textContent ? ((it.mood || {}).yy ? `陽陰（Beta）：${it.mood.yy}（度合い ${it.mood.yy_v > 0 ? "+" : ""}${it.mood.yy_v}、陽 +2〜陰 −2${it.mood.yy_far ? "。顔が小さいので人物全体の見た目から" : ""}）\n` : "") + "雰囲気（Beta）：" + Object.entries((it.mood || {}).p || {}).sort((x, y) => y[1] - x[1]).slice(0, 5).map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join("・") : "";
+  tD.textContent = it.d; tO.textContent = it.o;
+  tG.textContent = G_TAG[it.g] || ""; tG.classList.toggle("yes", it.g === "有");
+  tG.title = "目線（カメラと目が合っているか）：" + (it.g || "");
+  c.querySelector(".fnrow .cells").textContent = it.cells === "" || it.cells == null ? "" : `顔 ${it.cells}マス`;   // 顔マスはファイル名の行の右端
+  tA.textContent = (it.a || []).join("・");   // アクションは目線のすぐ後
+  tA.title = (it.a || []).map(x => `${x}：${(it.a_why || {})[x] || ""}`).join("\n");
+  const ex = it.ex || {};
+  tE.textContent = [lev(ex), ex.smile].filter(x => x && x !== "判定不可" && x !== "笑っていない").join("・") + kimeText(ex) + (ex.fallback ? "（参考）" : "");   // 参考：横顔などで顔の点が取れず、見た目から出した
+  tE.title = ex.make ? `表情（Beta 版）：${lev(ex)}・${ex.smile || ""}\n${ex.why || ""}` + (ex.m && ex.m.smile !== undefined ?
+    `\n口角 ${ex.m.smile}・目元の笑い ${ex.m.eye_act}・左右差 ${ex.m.asym}・まぶた ${ex.m.lid}・あご ${ex.m.jaw}・口の形 ${ex.m.mouth}・口の端の影 ${ex.m.corner_shadow ?? "—"}・唇の厚み ${ex.m.lips ?? "—"}` : "") : "";
+  paintLearn(it);
+}
+
+// ---- 学習モード：写真ごとに正しい距離・向きを選ぶ（押すとすぐ enginenswers.json に保存。もう一度押すと取り消し）
+const L_D = ["5顎上", "4鎖骨上", "2胸上", "1.5膝上", "0.5全身", "0.2風景", "判定不可"], L_O = ["前", "後", "左", "右", "判定不可"];
+let answers = {};
+const ansKey = it => `${it.name}|${it.file.size}`;
+fetch("/api/answers").then(r => r.json()).then(a => { answers = a || {}; items.forEach(it => it.status === "done" && paintLearn(it)); }).catch(() => {});
+// ---- 前に答えた写真は、ツールの判定ではなく答えを出す（2026-10-19 ユーザーの要望。直した写真が毎回同じ間違いで出ないように）
+let known = {};
+async function loadKnown() { try { known = await (await fetch("/api/known")).json() || {}; } catch { known = {}; } }
+function useKnown(it) {
+  let k = known[`${baseName(it)}|${it.file.size}`] || known["base:" + baseName(it).replace(/\.[^.]+$/, "").toLowerCase()];   // 同じファイル → 同じ名前の写真（Lightroom で付けた答えも）
+  if (!k) return;
+  it.tool = { d: it.d, o: it.o, a: it.a, ex: { ...(it.ex || {}) }, mood: { ...(it.mood || {}) } };   // ツール自身の判定は残しておく（学習モードの「ツール」印と答えの保存に使う）
+  const ch = [];
+  if (k.d && k.d !== it.d) { ch.push(`距離 ${it.d}`); it.d = k.d; }
+  if (k.o && k.o !== it.o) { ch.push(`向き ${it.o}`); it.o = k.o; }
+  if (k.a) {
+    const a = k.a.split("・").filter(x => x && x !== "なし" && A_ORDER.includes(x));   // 立つ・話すなど、今は出さないものは除く
+    if (a.join("・") !== (it.a || []).join("・")) { ch.push(`アクション ${(it.a || []).join("・") || "なし"}`); it.a = a; it.a_why = Object.fromEntries(a.map(x => [x, "前に付けた答え"])); }
+  }
+  const OLD = E_OLD;
+  const ka = (k.a || "").split("・");
+  const es = k.es || (ka.includes("笑う") ? "笑う" : ka.includes("微笑む") ? "微笑む" : "");
+  const em = OLD[k.em] || k.em;
+  k = { ...k, em, es };
+  if (k.em || k.es) {   // 表情（作り込み・笑顔）の答え
+    it.ex = { ...(it.ex || {}) };
+    if (k.em && k.em !== lev(it.ex)) { ch.push(`表情 ${lev(it.ex) || "—"}`); it.ex.level = k.em; it.ex.make = k.em; delete it.ex.kime; }   // 答えの表情にはツールのキメ度を添えない
+    if (k.es && k.es !== it.ex.smile) { ch.push(`笑顔 ${it.ex.smile || "—"}`); it.ex.smile = k.es; }
+  }
+  if (k.yy && k.yy !== (it.mood || {}).yy) { ch.push(`陽陰 ${(it.mood || {}).yy || "—"}`); it.mood = { ...(it.mood || {}), yy: k.yy }; }
+  if (k.mood) {   // 雰囲気の答え（「／」区切り、雰囲気と見方が混ざっている）
+    const ms = k.mood.split("／").map(x => MOOD_LONG[x] || x).flatMap(x => x.split("／"));
+    const feel = ms.filter(x => MOOD_FEEL.includes(x) && !FEEL_SP.includes(x) && x !== "人以外"), view = ms.filter(x => MOOD_VIEW.includes(x) && !VIEW_SP.includes(x));
+    if (moodText({ feel, view }) !== moodText(it.mood)) { ch.push(`雰囲気 ${moodText(it.mood) || "—"}`); it.mood = { ...(it.mood || {}), feel, view }; }
+  }
+  it.known = true;
+  it.why = [`前に付けた答えを表示しています${ch.length ? `（ツールの判定：${ch.join("・")}）` : "（ツールの判定と同じ）"}`].concat(it.why || []);
+}
+const lbLearn = () => $("lightbox").querySelector(".lb-learn");
+const lbShowing = it => $("lightbox").classList.contains("open") && $("lightbox")._item === it;
+function paintLearn(it, into) {   // into：拡大表示の答えの欄（無ければカード）
+  const c = it.card;
+  let p = into || c.querySelector(".learnp");
+  if (!p) { p = document.createElement("div"); p.className = "learnp"; c.appendChild(p); }
+  if (!into && lbShowing(it) && document.body.classList.contains("learnmode")) paintLearn(it, lbLearn());   // 拡大表示中の写真なら、そちらも合わせる
+  const a = answers[ansKey(it)] || {};
+  const T = it.tool || it;   // ツール自身の判定（前の答えを表示している時も、ツールの印はツールの判定に付ける）
+  const btns = (list, k, tool) => list.map(v => `<button data-k="${k}" data-v="${v}" class="${v === tool ? "tool" : ""} ${a[k] === v ? "on" : ""}">${v}</button>`).join("");
+  p.innerHTML = `<ol></ol><div class="lab">距離</div><div class="ans d">${btns(L_D, "d", T.d)}</div>
+    <div class="lab">向き</div><div class="ans o">${btns(L_O, "o", T.o)}</div>
+    <div class="lab">アクション（いくつでも。どれでもなければ「なし」）</div><div class="ans a">${A_ORDER.concat(["なし"]).map(v => {
+      const tool = v === "なし" ? !(T.a || []).length : (T.a || []).includes(v), on = (a.a || "").split("・").includes(v);
+      return `<button data-k="a" data-v="${v}" class="${tool ? "tool" : ""} ${on ? "on" : ""}">${v}</button>`; }).join("")}</div>
+    <div class="lab" title="${EM_TIP}">表情（Beta 版）</div><div class="ans em">${E_MAKE.map(v => `<button data-k="em" data-v="${v}" title="${EM_TIP}" class="${v === lev(T.ex) ? "tool" : ""} ${(E_OLD[a.em] || a.em) === v ? "on" : ""}">${v}</button>`).join("")}</div>
+    ${[["雰囲気（Beta 版・いくつでも）", MOOD_FEEL], ["見方（Beta 版・いくつでも）", MOOD_VIEW]].map(([lab, list]) => `<div class="lab">${lab}</div><div class="ans mood">${list.map(v => {
+      const tool = toolMoodOf(it).split("／").includes(v), on = (a.mood || "").split("／").includes(v);
+      return `<button data-k="mood" data-v="${v}" title="${MOOD_TIP[v] || ""}" class="${tool ? "tool" : ""} ${on ? "on" : ""}">${btnLabel(v)}</button>`; }).join("")}</div>`).join("")}
+    <div class="lab" title="${YY_TIP}">陽陰（Beta 版）</div><div class="ans yy">${YY.map(v => `<button data-k="yy" data-v="${v}" title="${YY_TIP}" class="${v === ((T.mood || {}).yy || ((T.mood && "p" in T.mood && !Object.keys(T.mood.p || {}).length) ? "判定不可" : "")) ? "tool" : ""} ${a.yy === v ? "on" : ""}">${v}</button>`).join("")}</div>
+    <div class="lab">笑顔（Beta 版）</div><div class="ans es">${E_SMILE.map(v => `<button data-k="es" data-v="${v}" title="${v}" class="${v === (T.ex || {}).smile ? "tool" : ""} ${a.es === v ? "on" : ""}">${btnLabel(v)}</button>`).join("")}</div>
+    <textarea rows="1" placeholder="メモ（どこがおかしいか。例：頭の枠が大きい・目の位置がずれている）"></textarea>`;
+  p.querySelectorAll(".ans.a, .ans.em, .ans.mood, .ans.yy, .ans.es").forEach(x => { x.classList.add("full"); x.previousElementSibling.classList.add("full"); });
+  const ta = p.querySelector("textarea"); ta.value = a.note || "";
+  ta.onclick = e => e.stopPropagation();
+  ta.onchange = () => send({ note: ta.value.trim() });   // 書き終えて欄の外を押すと保存
+  (it.why || []).forEach(w => { const li = document.createElement("li"); li.textContent = w; p.querySelector("ol").appendChild(li); });
+  const done = !!(a.processed && a.processed >= (a.updated || ""));   // Claude が処理済み（そのあと直していない）
+  c.classList.toggle("answered", !!(a.d || a.o || a.a || a.note || a.em || a.es || a.mood || a.yy) && !done);
+  c.classList.toggle("processed", !!(a.d || a.o || a.a || a.note || a.em || a.es || a.mood || a.yy) && done);
+  if (done) p.insertAdjacentHTML("afterbegin", '<div class="procmark">処理済み（Claude が確認した答え）</div>');
+  async function send(fields) {
+    try {
+      const res = await fetch("/api/answer", { method: "POST", body: JSON.stringify({
+        key: ansKey(it), name: it.name, size: it.file.size, taken: it.taken, tool_d: T.d, tool_o: T.o, meas: it.meas, why: it.why,
+        // 簡易版の写真は、目線から下を測っていないので送らない（押していない行を「判定どおり正しい」と読まないように）
+        ...(it.lite ? { lite: true } : { tool_a: (T.a || []).join("・"), tool_em: lev(T.ex), tool_es: (T.ex || {}).smile, tool_yy: (T.mood || {}).yy, tool_mood: moodText(T.mood), ex_m: (T.ex || {}).m, a_sc: it.a_sc }),
+        ...fields }) });
+      const r = await res.json();
+      if (!r.ok) throw new Error(r.error || `HTTP ${res.status}`);
+      answers[ansKey(it)] = r.answer; c.classList.remove("ans-err");
+      if (!("note" in fields)) paintLearn(it); else c.classList.toggle("answered", !!(r.answer.d || r.answer.o || r.answer.note));
+    } catch (err) { c.classList.add("ans-err"); alert("答えを保存できませんでした：" + err.message); }
+  }
+  p.querySelectorAll("button").forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const k = b.dataset.k;
+    // 押した瞬間に色を変える（保存の返事を待たない。返事が来たら描き直して正しい状態にそろえる。2026-10-23）
+    if (k === "mood" || k === "a") b.classList.toggle("on");
+    else { const was = b.classList.contains("on"); b.parentElement.querySelectorAll("button").forEach(x => x.classList.remove("on")); if (!was) b.classList.add("on"); }
+    if (k === "mood") {   // 雰囲気もいくつでも選べる（言葉に「・」が入るので「／」でつなぐ）
+      let cur = ((answers[ansKey(it)] || {}).mood || "").split("／").filter(Boolean);
+      const v = b.dataset.v;
+      if (cur.includes(v)) cur = cur.filter(x => x !== v);
+      else if (v === "人以外") cur = [v];   // 人以外は他を全部外す
+      else if (FEEL_SP.includes(v)) cur = cur.filter(x => MOOD_VIEW.includes(x)).concat([v]);   // 雰囲気のどれでもない・判定不可：雰囲気だけ外す（見方は残す）
+      else if (VIEW_SP.includes(v)) cur = cur.filter(x => MOOD_FEEL.includes(x) && x !== "人以外").concat([v]);   // 見方のどれでもない・判定不可：見方だけ外す
+      else cur = cur.filter(x => x !== "人以外" && !(MOOD_FEEL.includes(v) ? FEEL_SP : VIEW_SP).includes(x)).concat([v]);
+      cur.sort((x, y) => MOOD.indexOf(x) - MOOD.indexOf(y));
+      send({ mood: cur.join("／") });
+      return;
+    }
+    if (k === "a") {   // アクションはいくつでも選べる（押すたびに付け外し。「なし」は他を外す）
+      let cur = ((answers[ansKey(it)] || {}).a || "").split("・").filter(Boolean);
+      const v = b.dataset.v;
+      if (cur.includes(v)) cur = cur.filter(x => x !== v);
+      else cur = v === "なし" ? ["なし"] : cur.filter(x => x !== "なし").concat([v]);
+      cur.sort((x, y) => A_ORDER.concat(["なし"]).indexOf(x) - A_ORDER.concat(["なし"]).indexOf(y));
+      send({ a: cur.join("・") });
+      return;
+    }
+    const v = (answers[ansKey(it)] || {})[k] === b.dataset.v ? "" : b.dataset.v;   // 同じ答えをもう一度押すと取り消し
+    send({ [k]: v });
+  });
+}
+function learnMode(on) {
+  document.body.classList.toggle("learnmode", on);
+  $("learnsw").setAttribute("aria-checked", on);
+  $("learnsw").querySelector(".state").textContent = on ? "ON" : "OFF";
+  try { localStorage.setItem("learnMode", on ? "1" : ""); } catch {}
+  // 並べ方の見直しは最後に（起動直後はまだ用意されていないので、その時は飛ばす。前はここで止まってスイッチの表示が変わらなかった）
+  try { fitSoon(); } catch {}
+}
+document.querySelectorAll("#modeseg button, #modeseg2 button").forEach(b => b.onclick = () => { if ((b.dataset.m === "lite") !== liteMode) setLite(b.dataset.m === "lite"); });
+let savedMode = ""; try { savedMode = localStorage.getItem("judgeMode") || ""; } catch {}
+setLite(savedMode === "lite", false);
+$("learnsw").onclick = () => { learnMode(!document.body.classList.contains("learnmode")); if (document.body.classList.contains("learnmode")) locateFolder(); };
+// ---- 答えを送る：撮影フォルダ名つきでまとめ、ツールの判定と答えが違った写真を一覧で見せる
+const guessFolder = () => { const n = items.find(i => i.name.includes("/")); return n ? n.name.split("/")[0] : ""; };
+// 撮影フォルダは、判定した写真の名前と大きさから PC 側で探して自動で入れる（見つからなければ手で入れる）
+let locatedFor = null;
+async function locateFolder() {
+  const done = items.filter(i => i.status === "done");
+  if (!done.length || locatedFor === items) return;
+  locatedFor = items;
+  try {
+    const files = done.slice(0, 5).map(i => ({ name: i.name, size: i.file.size }));
+    const r = await (await fetch("/api/locate", { method: "POST", body: JSON.stringify({ files }) })).json();
+    if (r.folder) { $("shootfolder").value = r.folder; $("shootfolder").title = "写真の名前と大きさから自動で見つけた撮影フォルダ（違っていたら直してください）"; }
+    else if (!$("shootfolder").value) $("shootfolder").placeholder = "撮影フォルダが見つかりませんでした。パスを入れてください";
+  } catch {}
+}
+$("send-ans").onclick = async () => {
+  const folder = ($("shootfolder").value || guessFolder()).trim();
+  if (!folder) { toast("撮影フォルダの名前を入れてください"); $("shootfolder").focus(); return; }
+  $("shootfolder").value = folder;
+  try { localStorage.setItem("shootFolder", folder); } catch {}
+  const keys = items.filter(i => i.status === "done").map(ansKey);
+  // 触らなかった写真は送らない（学習に使わない。2026-10-31 ユーザー）。直した写真の、押していない行はツールの判定どおり正しい
+  try {
+    const res = await fetch("/api/submit", { method: "POST", body: JSON.stringify({ folder, keys }) });
+    const r = await res.json();
+    if (!r.ok) throw new Error(r.error || `HTTP ${res.status}`);
+    const esc = t => String(t ?? "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+    const rows = r.diff.map(x => `<tr><td>${esc(x.name.split("/").pop())}</td>
+      <td>${x.d && x.d !== x.tool_d ? `${esc(x.tool_d)} → <b>${esc(x.d)}</b>` : esc(x.tool_d)}</td>
+      <td>${x.o && x.o !== x.tool_o ? `${esc(x.tool_o)} → <b>${esc(x.o)}</b>` : esc(x.tool_o)}</td>
+      <td>${esc(x.note)}<div class="why">${x.why.map(esc).join("<br>")}</div></td></tr>`).join("");
+    $("sendres").querySelector(".box").innerHTML = `<h3>学習結果を保存しました（${esc(folder)}、${r.count} 枚）</h3>
+      <p style="margin:0 0 10px;font-size:13px">直した写真 ${r.count} 枚（触らなかった写真は学習に使いません）。ツールの判定と違った写真は ${r.diff.length} 枚です。答えは engine\\answers_sent\\${esc(r.file)} に保存しました。「Claude に頼む」ボタンで依頼文をコピーして、チャットに貼り付けて送ってください（いくつか送ってからまとめてでも大丈夫です）。</p>
+      ${r.diff.length ? `<table><tr><th>写真</th><th>距離</th><th>向き</th><th>メモ・距離の判断</th></tr>${rows}</table>` : ""}
+      <p style="text-align:right;margin:12px 0 0"><button class="btn" id="sendres-close">閉じる</button></p>`;
+    $("sendres").classList.add("open"); checkPending();
+    $("sendres-close").onclick = () => $("sendres").classList.remove("open");
+  } catch (err) { toast("学習結果を保存できませんでした（" + err.message + "）"); }
+};
+$("sendres").onclick = e => { if (e.target.id === "sendres") $("sendres").classList.remove("open"); };
+// ---- Claude に頼む：送ったけれどまだ見てもらっていない答えがあれば、ボタンに件数を出す。押すと依頼文をコピー
+async function checkPending() {
+  try {
+    const r = await (await fetch("/api/pending")).json();
+    const n = (r.files || []).length;
+    $("ask-claude").hidden = !n;
+    $("ask-claude").textContent = `Claude に頼む（未処理 ${n} 件）`;
+    $("ask-claude")._files = r.files || [];
+  } catch {}
+}
+checkPending();
+$("ask-claude").onclick = async () => {
+  const files = $("ask-claude")._files || [];
+  const text = `4角度6距離判定ツールの学習モードで答えを送りました。engine フォルダの answers_sent にある未処理の答え（${files.length} 件：${files.join("、")}）を読んで、外れた原因を調べ、判定の直し方を提案してください。`;
+  try { await navigator.clipboard.writeText(text); toast("依頼文をコピーしました。Claude のチャットに貼り付けて送ってください"); }
+  catch { prompt("この文をコピーして、Claude のチャットに貼り付けてください", text); }
+};
+try { learnMode(localStorage.getItem("learnMode") === "1"); } catch {}
+
+// ---- 集計表・絞り込み（距離が先、向きが後）
+const judged = () => items.filter(i => i.status === "done");
+function orientCols() {
+  const seen = new Set(judged().map(i => i.o));
+  return O_MAIN.concat([...seen].filter(o => !O_MAIN.includes(o)).sort());
+}
+function distRows() {
+  const seen = new Set(judged().map(i => i.d));
+  return D_ORDER.filter(d => d !== "判定不可" || seen.has(d)).concat([...seen].filter(d => !D_ORDER.includes(d)));
+}
+let refreshTimer = null;
+function refreshSoon() { if (!refreshTimer) refreshTimer = setTimeout(() => { refreshTimer = null; refresh(); }, 250); }
+function refresh() {
+  const os = orientCols(), ds = distRows(), js = judged().filter(i => !st.g || i.g === st.g);   // 目線で絞り込んでいる時は、表の枚数もその写真だけ
+  const n = (o, d) => js.filter(i => (!o || i.o === o) && (!d || i.d === d)).length;
+  const cell = (o, d, cls = "", span = 1) => {
+    const v = n(o, d), sel = (st.o || st.d) && st.o === o && st.d === d;
+    return `<td class="${cls} ${v ? "" : "zero"} ${sel ? "sel" : ""}"${span > 1 ? ` rowspan="${span}"` : ""}><button data-o="${o}" data-d="${d}">${v}</button></td>`;
+  };
+  // 判定不可は下に行を足さず、右の列だけにして、前後左右をまとめた 1 つの枠にする（2026-11-28）。
+  // 向きだけ判定不可（距離は分かる）写真がある時だけ、判定不可の行を残す（その写真が表から消えないように）
+  const NG = "判定不可";
+  const rows = os.filter(o => o !== NG || js.some(i => i.o === NG && i.d !== NG));
+  // 横に距離（左が近い）、縦に向き
+  // 見出しもボタン。距離の見出しは距離だけ、向きの見出しは向きだけを切り替える（もう一方の絞り込みはそのまま＝組み合わせ可）
+  const hd = (key, v, label, tip) =>
+    `<th class="hb ${v && st[key] === v ? "sel" : ""}"><button data-key="${key}" data-v="${v}" title="${tip}">${label}</button></th>`;
+  let h = `<table class="sum"><thead><tr>` +
+          `<th class="hb"><button data-key="all" data-v="" title="全部の枚数。押すと絞り込みを解除">合計<span class="ct">(${n("", "")})</span></button></th>` +
+          `${ds.map(d => hd("d", d, `${d}(${n("", d)})`, `${d} で絞り込む`)).join("")}</tr></thead><tbody>`;
+  // 合計の行・列はやめて、見出しに枚数を書く（例：5顎上(9)・前(98)。2026-11-28）
+  rows.forEach((o, k) => h += `<tr>${hd("o", o, `${o}<span class="ct">(${n(o, "")})</span>`, `${o} で絞り込む`)}` +
+    `${ds.map(d => d !== NG ? cell(o, d) : k ? "" : cell("", d, "ng", rows.length)).join("")}</tr>`);
+  h += `</tbody></table>`;
+  $("sum").innerHTML = h;
+  $("sum").querySelectorAll("td button").forEach(b => b.onclick = () => {
+    const same = st.o === b.dataset.o && st.d === b.dataset.d;
+    st.o = same ? "" : b.dataset.o; st.d = same ? "" : b.dataset.d; refresh();
+  });
+  $("sum").querySelectorAll("th button").forEach(b => b.onclick = () => {
+    const { key, v } = b.dataset;
+    if (key === "all") st.o = st.d = st.g = st.a = st.e = st.m = st.v = st.y = st.s = "";
+    else st[key] = st[key] === v ? "" : v;   // 同じ見出しをもう一度押すと解除
+    refresh();
+  });
+  // 絞り込みのボタンは、どの行も該当する写真がある時だけ出す（枚数表はすべての列・行を出したまま）
+  const used = (key, list) => list.filter(v => judged().some(i => i[key] === v) || st[key] === v);
+  chips("fd", "d", used("d", ds)); chips("fo", "o", used("o", os)); chips("fg", "g", used("g", G_ORDER));
+  // アクションは、付いた写真があるものだけボタンを出す（「なし」＝どのアクションも付かなかった写真）
+  const as = A_ORDER.filter(a => judged().some(i => (i.a || []).includes(a)) || st.a === a);
+  chips("fa", "a", as.concat(judged().some(i => !(i.a || []).length) ? ["なし"] : []));
+  chips("fe", "e", E_MAKE.filter(e => judged().some(i => lev(i.ex) === e) || st.e === e));
+  // 陽陰と「陰の顔」（オフ×内向き：表情が自然〜脱力で、陽陰がやや陰〜陰。2026-10-23 の考え方）も雰囲気の絞り込みで選べる
+  const shadeFace = it => ["自然", "やや脱力", "脱力"].includes(lev(it.ex)) && ["やや陰", "陰"].includes((it.mood || {}).yy);
+  // 雰囲気・見方・陽陰・笑顔はそれぞれ別の行で絞り込む。顔が測れず雰囲気を出せなかった写真は「判定不可」、測れたが言葉が付かなかった写真は「該当なし」
+  const noMood = it => !Object.keys((it.mood || {}).p || {}).length;   // 遠い写真（陽陰だけ出る）も雰囲気は判定不可
+  const wordsOf = (it, axis) => { const v = (it.mood || {})[axis] || []; return v.length ? v : [noMood(it) ? "判定不可" : "該当なし"]; };
+  const yyOf = it => [(it.mood || {}).yy || "判定不可", shadeFace(it) ? "陰の顔" : ""].filter(Boolean);
+  const smileOf = it => (it.ex || {}).smile || "判定不可";
+  const shown = (key, list, of) => list.filter(v => judged().some(i => of(i).includes(v)) || st[key] === v);
+  chips("fm", "m", shown("m", [...MOOD_FEEL.filter(v => !FEEL_SP.includes(v) && v !== "人以外"), "該当なし", "判定不可"], i => wordsOf(i, "feel")));
+  chips("fv", "v", shown("v", [...MOOD_VIEW.filter(v => !VIEW_SP.includes(v)), "該当なし", "判定不可"], i => wordsOf(i, "view")));
+  chips("fy", "y", shown("y", [...YY.filter(v => v !== "判定不可"), "陰の顔", "判定不可"], yyOf));
+  chips("fs", "s", shown("s", E_SMILE, i => [smileOf(i)]));
+  const actOk = it => st.a === "なし" ? !(it.a || []).length : (it.a || []).includes(st.a);
+  for (const it of items) {
+    const hide = ((st.o || st.d || st.g || st.a || st.e || st.m || st.v || st.y || st.s) &&
+      (it.status !== "done" || (st.o && it.o !== st.o) || (st.d && it.d !== st.d) || (st.g && it.g !== st.g) || (st.a && !actOk(it)) || (st.e && lev(it.ex) !== st.e) || (st.m && !wordsOf(it, "feel").includes(st.m)) || (st.v && !wordsOf(it, "view").includes(st.v)) || (st.y && !yyOf(it).includes(st.y)) || (st.s && smileOf(it) !== st.s)));
+    it.card.hidden = !!hide;
+  }
+}
+function chips(id, key, values) {
+  const row = $(id); row.querySelectorAll(".chip").forEach(b => b.remove());
+  const box = row.querySelector(".chips") || row;   // 折り返す行（雰囲気）は、ボタンを項目名の右の箱に入れる
+  for (const [v, label] of [["", "すべて"], ...values.map(v => [v, v])]) {
+    const b = document.createElement("button");
+    b.className = "chip" + (st[key] === v ? " on" : ""); b.textContent = label;
+    b.onclick = () => { st[key] = v; refresh(); };
+    box.appendChild(b);
+  }
+}
+// ---- 拡大表示
+// 写真を先に読み込んで（デコードまで）おく。表示の切り替えで文字や写真がばらばらに変わらないように
+const preloaded = new Map();   // item -> Image（前後の写真だけ持っておく）
+function preload(it) {
+  if (!preloaded.has(it)) {
+    const im = new Image(); im.src = originalUrl(it);
+    preloaded.set(it, im.decode().then(() => { it.w = im.naturalWidth; it.h = im.naturalHeight; return im; }).catch(() => im));
+  }
+  return preloaded.get(it);
+}
+let lbToken = 0;
+async function openLightbox(it) {
+  const lb = $("lightbox"), img = lb.querySelector("img"), my = ++lbToken;
+  await preload(it);                  // 読み込みが終わってから、写真と文字を一度に切り替える
+  if (my !== lbToken) return;         // 待っている間に別の写真へ移った
+  img.src = originalUrl(it); lb._item = it; updateNav();
+  lb.querySelector(".lb-cap").textContent = it.name + (it.status === "done" ? `　${it.d} / ${it.o}` + (it.lite ? "" : ` / 目線${it.g}${(it.a || []).length ? " / " + it.a.join("・") : ""}`) : "") +
+    (it.status === "done" && it.cells !== "" && it.cells != null ? `　顔 ${it.cells}マス` : "");
+  lb.querySelector(".lb-info").textContent = (it.w ? `${it.w} × ${it.h} px　` : "") + fileSize(it.file.size);
+  // 表情の判断（2026-10-23 ユーザーの要望：拡大表示では距離の判断の代わりに、表情をどう判断したかを出す。距離の判断は判定シートに残す）
+  const why = $("lightbox").querySelector(".lb-why");
+  why.replaceChildren();
+  const ew = it.status === "done" ? exprWhy(it) : [];
+  if (ew.length) {
+    const b = document.createElement("b"); b.textContent = "表情の判断";
+    const ol = document.createElement("ol");
+    ew.forEach(w => { const li = document.createElement("li"); li.textContent = w; ol.appendChild(li); });
+    why.append(b, ol);
+  }
+  // 学習モードの時は、拡大表示でも答えのボタンを出す
+  if (document.body.classList.contains("learnmode") && it.status === "done") paintLearn(it, lbLearn()); else lbLearn().replaceChildren();
+  if (img.complete && img.naturalWidth) img.dispatchEvent(new Event("load"));   // 同じ写真を開き直した時は load が来ない
+  lb.classList.add("open"); positionNav();
+  // 前後の写真を先読みし、それ以外は手放す（メモリを使いすぎないように）
+  const vis = visibleItems(), i = vis.indexOf(it), keep = new Set([it, vis[i - 1], vis[i + 1]].filter(Boolean));
+  keep.forEach(preload);
+  for (const k of [...preloaded.keys()]) if (!keep.has(k)) preloaded.delete(k);
+}
+enableDragOut($("lightbox").querySelector("img"), { get name() { return $("lightbox")._item.name; },
+                                                    get file() { return $("lightbox")._item.file; },
+                                                    get fullUrl() { return originalUrl($("lightbox")._item); },
+                                                    _item: () => $("lightbox")._item });   // 預けた写真の住所は、表示中の写真のほうに覚える
+$("lightbox").querySelector("img").addEventListener("load", e => {
+  const lb = $("lightbox"), img = e.target;
+  setGrid(lb.querySelector(".lb-stage"), img);
+  drawOverlay(lb.querySelector(".lb-stage"), img, lb._item);
+  positionNav();
+});
+
+// ---- 人物・顔認識枠：ツールが見つけた人物の枠（水色）・見積もった頭の範囲（橙）・顔や体の点（黄）を重ねる
+function drawOverlay(box, img, it) {
+  box.querySelector("svg.ovl")?.remove();
+  const w = img.naturalWidth, h = img.naturalHeight, ov = it && it.ov;
+  if (!w || !h || !ov) return;
+  const rect = (r, cls) => r ? `<rect class="${cls}" x="${r[0] * w}" y="${r[1] * h}" width="${(r[2] - r[0]) * w}" height="${(r[3] - r[1]) * h}"/>` : "";
+  // 傾いた顔は、顔に沿って傾いた四角で頭の範囲を描く
+  const poly = q => `<polygon class="head" points="${q.map(p => `${p[0] * w},${p[1] * h}`).join(" ")}"/>`;
+  const pts = (ov.pts || []).map(p => `<circle class="pt" cx="${p[0] * w}" cy="${p[1] * h}" r="${Math.max(w, h) * 0.006}"/>`).join("");
+  box.insertAdjacentHTML("beforeend",
+    `<svg class="ovl" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet">${rect(ov.person, "person")}${ov.headpoly ? poly(ov.headpoly) : rect(ov.head, "head")}${pts}</svg>`);
+  box.querySelectorAll("svg.ovl rect, svg.ovl polygon").forEach(r => r.setAttribute("vector-effect", "non-scaling-stroke"));
+}
+function showOverlay(on) {
+  document.body.classList.toggle("showov", on);
+  for (const sw of [$("ovsw"), $("lb-ovsw")]) {
+    sw.setAttribute("aria-checked", on);
+    sw.querySelector(".state").textContent = on ? "ON" : "OFF";
+  }
+  try { localStorage.setItem("overlay", on ? "1" : ""); } catch {}
+}
+$("ovsw").onclick = () => showOverlay(!document.body.classList.contains("showov"));
+$("lb-ovsw").onclick = e => { e.stopPropagation(); showOverlay(!document.body.classList.contains("showov")); };
+$("lightbox").querySelectorAll(".lb-lab").forEach(l => l.onclick = e => e.stopPropagation());
+try { showOverlay(localStorage.getItem("overlay") === "1"); } catch {}
+function showPoints(on) {
+  document.body.classList.toggle("showpts", on);
+  for (const sw of [$("ptsw"), $("lb-ptsw")]) {
+    sw.setAttribute("aria-checked", on);
+    sw.querySelector(".state").textContent = on ? "ON" : "OFF";
+  }
+  try { localStorage.setItem("points", on ? "1" : "0"); } catch {}
+}
+$("ptsw").onclick = () => showPoints(!document.body.classList.contains("showpts"));
+$("lb-ptsw").onclick = e => { e.stopPropagation(); showPoints(!document.body.classList.contains("showpts")); };
+try { const v = localStorage.getItem("points"); showPoints(v === null ? localStorage.getItem("overlay") === "1" : v === "1"); } catch {}
+function fileSize(n) {
+  return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+}
+
+// ---- 6分割線（写真と同じ縦横比の SVG を重ねるので、表示の大きさが変わってもずれない）
+function setGrid(box, img) {
+  const w = img.naturalWidth, h = img.naturalHeight;
+  if (!w || !h) return;
+  box.querySelector("svg.g6")?.remove();
+  let lines = "";
+  for (let i = 1; i < 6; i++) {
+    const x = w * i / 6, y = h * i / 6;
+    lines += `<line x1="${x}" y1="0" x2="${x}" y2="${h}"/><line x1="0" y1="${y}" x2="${w}" y2="${y}"/>`;
+  }
+  box.insertAdjacentHTML("beforeend",
+    `<svg class="g6" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet">` +
+    `<g class="s" vector-effect="non-scaling-stroke">${lines}</g><g class="l">${lines}</g></svg>`);
+  box.querySelectorAll("svg.g6 line").forEach(l => l.setAttribute("vector-effect", "non-scaling-stroke"));
+}
+function showGrid(on) {
+  document.body.classList.toggle("grid6", on);
+  for (const sw of [$("g6"), $("lb-g6")]) {   // 一覧と拡大表示のスイッチは連動
+    sw.setAttribute("aria-checked", on);
+    sw.querySelector(".state").textContent = on ? "ON" : "OFF";
+  }
+  try { localStorage.setItem("grid6", on ? "1" : ""); } catch {}
+}
+$("g6").onclick = () => showGrid(!document.body.classList.contains("grid6"));
+$("lightbox").querySelector(".lb-lab").onclick = e => e.stopPropagation();   // 文字を押しても閉じない
+$("lb-g6").onclick = e => { e.stopPropagation(); showGrid(!document.body.classList.contains("grid6")); };
+try { showGrid(localStorage.getItem("grid6") === "1"); } catch {}   // 前回の ON/OFF を引き継ぐ（初めては OFF）
+
+// ---- メニュー固定（スクロールしても表・絞り込み・ボタンを画面の上に残す）
+function pinMenu(on) {
+  document.body.classList.toggle("pinned", on);
+}
+// メニュー固定のスイッチはやめて、いつも固定にした（2026-11-28）
+// 小さいメニュー（2026-11-28）：メニュー固定で写真の一覧まで下へスクロールしたら、距離・向きだけの 1 行に縮める。
+// いちばん上に戻ると元に戻る。▼／▲ で手で切り替えもできる（次にいちばん上へ戻るまで、その選び方のまま）
+let miniHand = null;
+function setMini(on) {
+  const panel = document.querySelector(".panel.top");
+  if (panel.classList.contains("mini") === on) return;
+  const before = panel.offsetHeight, y0 = scrollY;
+  panel.classList.toggle("mini", on);
+  $("minibtn").textContent = on ? "▼ すべて表示" : "▲ 小さく";
+  const d = before - panel.offsetHeight;
+  // メニューが縮んだ分、写真が動かないようにずらす。ブラウザが自分でずらした分（スクロールの位置合わせ）は差し引く
+  // （2026-11-28 二重にずらして写真が飛び、画面がちらついていた）
+  const rest = d - (y0 - scrollY);
+  if (rest && scrollY > 0) scrollBy(0, -rest);
+}
+function checkMini() {
+  const b = document.body, top = $("result").getBoundingClientRect().top + scrollY;
+  // 縮める所（300px 下）と戻す所（20px）を離して、境目でちらつかないようにする（縮めた分だけ戻してずらすため）
+  const scrolled = b.classList.contains("pinned") && b.classList.contains("has-result") && scrollY > top + (b.classList.contains("scrolled") ? 20 : 300);
+  b.classList.toggle("scrolled", scrolled);
+  if (!scrolled) { miniHand = null; setMini(false); return; }
+  setMini(miniHand ?? true);
+}
+addEventListener("scroll", () => requestAnimationFrame(checkMini), { passive: true });
+$("minibtn").onclick = () => { miniHand = !document.querySelector(".panel.top").classList.contains("mini"); setMini(miniHand); };
+// ---- 最初の画面の「計算のしかた」（自動／GPU／CPU）。判定の結果は同じで、速さだけが変わる
+function showDevice(d) {
+  if (!d) return;
+  $("devsel").value = d.mode || "auto";
+  const g = $("devsel").querySelector('option[value="gpu"]');
+  g.disabled = !d.gpu_ok;   // GPU が無い PC では選べない（グレーにして、理由も書く）
+  g.textContent = d.gpu_ok ? "GPU を使う" : "GPU を使う（この PC では使えません）";
+  $("devnow").textContent = `いま：${d.label || ""}`; $("devnow").classList.add("idle");
+  document.querySelectorAll(".devseg").forEach(sg => sg.title = `いま：${d.label || ""}（判定の結果は同じで、速さだけが変わります）`);
+  // 上のメニューの GPU の選択も同じに（2026-10-22 ユーザーの要望：学習モードの横）
+  $("devsel2").value = d.mode || "auto";
+  const g2 = $("devsel2").querySelector('option[value="gpu"]');
+  g2.disabled = !d.gpu_ok; g2.textContent = d.gpu_ok ? "GPU を使う" : "GPU（使えません）";
+  $("devsel2").title = `いま：${d.label || ""}（判定の結果は同じで、速さだけが変わります）`;
+  paintDevSeg();
+}
+function paintDevSeg() {
+  document.querySelectorAll(".devseg").forEach(sg => {
+    const sel = $(sg.dataset.for);
+    sg.querySelectorAll("button").forEach(b => {
+      const opt = sel.querySelector(`option[value="${b.dataset.v}"]`);
+      b.classList.toggle("on", sel.value === b.dataset.v); b.setAttribute("aria-pressed", sel.value === b.dataset.v);
+      b.disabled = opt.disabled || sel.disabled;
+      if (b.dataset.v === "gpu") b.title = opt.disabled ? "この PC では GPU を使えません" : "GPU で計算する";
+    });
+  });
+}
+document.querySelectorAll(".devseg button").forEach(b => b.onclick = () => {
+  if ($("devsel").value === b.dataset.v) return;
+  $("devsel").value = b.dataset.v; paintDevSeg(); $("devsel").onchange({ target: $("devsel") });
+});
+fetch("/api/status").then(r => r.json()).then(s => showDevice(s.device)).catch(() => {});
+$("devsel2").onchange = e => { $("devsel").value = e.target.value; $("devsel").onchange({ target: $("devsel") }); };   // 上のメニューからも切り替え
+$("devsel").onchange = async e => {
+  $("devsel2").disabled = true; paintDevSeg();   // 切り替え中の文字は出さない（2026-11-03 ユーザーの要望）。上のメニューのボタンは切り替えの間だけ押せない
+  try {
+    const r = await (await fetch("/api/device", { method: "POST", body: JSON.stringify({ mode: e.target.value }) })).json();
+    if (!r.ok) throw new Error(r.error || "切り替えられませんでした");
+    showDevice(r);
+    fetch("/api/status").then(x => x.json()).then(s => { const sm = $("start-models"); if (sm && s.models) { sm.innerHTML = '<div class="ttl">判定に使っているモデル・ツール</div>'; for (const [k, v] of s.models) { const d = document.createElement("div"); d.textContent = `${k}：${v}`; sm.appendChild(d); } } });
+  } catch (err) { $("devnow").textContent = "切り替えられませんでした：" + err.message; $("devnow").classList.remove("idle"); toast("GPU の切り替えができませんでした（" + err.message + "）"); }
+  $("devsel2").disabled = false; paintDevSeg();
+};
+// ---- 上のメニューのまとまりが下の段に落ちたら、そのまとまりは横幅いっぱいの 1 行の並べ方にする
+function fitBlocks() {
+  const sum = document.querySelector(".panel.top .blk-sum");
+  const blks = [document.querySelector(".panel.top .blk-view"), document.querySelector(".panel.top .blk-btns")];
+  if (!sum || !sum.offsetParent) return;
+  blks.forEach(b => b.classList.remove("drop"));   // いったん元の並べ方に戻して、落ちるかどうかを見る
+  for (const b of blks) {
+    if (b.getBoundingClientRect().top > sum.getBoundingClientRect().top + 4) b.classList.add("drop");
+  }
+}
+let fitT = 0;
+const fitSoon = () => { cancelAnimationFrame(fitT); fitT = requestAnimationFrame(fitBlocks); };
+window.addEventListener("resize", fitSoon);
+new ResizeObserver(fitSoon).observe(document.querySelector(".panel.top"));
+// 自動でしまうメニューの高さ（判定中の進み具合をメニューのすぐ下に出すのに使う）
+new ResizeObserver(() => document.body.style.setProperty("--menuh", document.querySelector(".panel.top").offsetHeight + "px")).observe(document.querySelector(".panel.top"));
+// ---- 自動でしまうメニュー：上端にカーソルを持っていくと下りてきて、メニューから外すとしまう
+(() => {
+  const menu = document.querySelector(".panel.top");
+  let t = null;
+  const busy = () => { const a = document.activeElement; return a && menu.contains(a) && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName); };   // プルダウン・入力欄を使っている間はしまわない
+  const show = () => { clearTimeout(t); menu.classList.add("show"); };
+  const hide = () => { clearTimeout(t); t = setTimeout(() => { if (!busy() && !menu.matches(":hover")) menu.classList.remove("show"); }, 350); };
+  menu.addEventListener("mouseenter", show);
+  menu.addEventListener("mouseleave", hide);
+  document.addEventListener("mousemove", e => { if (e.clientY <= 12) show(); });
+  menu.addEventListener("focusout", () => setTimeout(() => { if (!menu.contains(document.activeElement)) hide(); }, 0));
+  menu.addEventListener("click", () => { if (!menu.classList.contains("show")) show(); });   // タッチ画面ではつまみを押すと下りる
+})();
+pinMenu(true);   // いつもメニュー固定（2026-11-28）
+
+// ---- 写真サイズ（一覧のサムネイルの大きさ。前回の選択を引き継ぐ、初めては「中」）
+function setThumbSize(s) {
+  document.body.dataset.size = s;
+  $("tsize").value = s;
+  try { localStorage.setItem("thumbSize", s); } catch {}
+}
+$("tsize").onchange = e => setThumbSize(e.target.value);
+let savedSize = "m";
+try { savedSize = localStorage.getItem("thumbSize") || "m"; } catch {}
+setThumbSize(["s", "m", "l", "xl"].includes(savedSize) ? savedSize : "m");
+
+// ---- 並び順（ファイル名順／撮影日順、昇順／降順。前回の選択を引き継ぐ、初めては撮影日順・昇順）
+// 撮影日は写真に記録された撮影日時（判定と一緒にサーバーから届く）。無い写真は最後に、ファイル名順で並べる。
+// 判定中に並べ替えると写真が飛び回るので、判定中に選んだ時は判定が終わってから並べ替える
+let sortKey = "name", sortDir = 1;   // sortDir：1＝昇順（古い順・A→Z）、-1＝降順
+const byName = (a, b) => a.name.localeCompare(b.name, "ja");
+function sortItems() {
+  if (document.body.classList.contains("running")) return;
+  const byTaken = (a, b) => {
+    if (!a.taken !== !b.taken) return a.taken ? -1 : 1;   // 撮影日時の無い写真は、昇順でも降順でも最後
+    return sortDir * (a.taken.localeCompare(b.taken) || byName(a, b));
+  };
+  items.sort(sortKey === "taken" ? byTaken : (a, b) => sortDir * byName(a, b));
+  const grid = $("grid"), frag = document.createDocumentFragment();
+  for (const it of items) frag.appendChild(it.card);
+  grid.appendChild(frag);
+}
+function setSort(k) {
+  sortKey = k;
+  $("sortsel").value = `${sortKey}:${sortDir}`;
+  try { localStorage.setItem("sortBy", k); } catch {}
+  sortItems();
+}
+$("sortsel").onchange = e => { const [k, d] = e.target.value.split(":"); setSortDir(Number(d)); setSort(k); };
+function setSortDir(d) {
+  sortDir = d;
+  $("sortsel").value = `${sortKey}:${sortDir}`;
+  try { localStorage.setItem("sortDir", String(d)); } catch {}
+  sortItems();
+}
+let savedSort = "taken", savedDir = 1;   // 初めては撮影日順・昇順
+try { savedSort = localStorage.getItem("sortBy") || "taken"; savedDir = localStorage.getItem("sortDir") === "-1" ? -1 : 1; } catch {}
+sortDir = savedDir;
+setSortDir(savedDir);
+setSort(savedSort === "name" ? "name" : "taken");
+$("lightbox").onclick = () => $("lightbox").classList.remove("open");
+$("lightbox").querySelector(".lb-why").onclick = e => e.stopPropagation();   // 文字を選んでも閉じない
+// 拡大表示の「表情の判断」：笑顔と表情（作り込み）をどう決めたか、決め手の値、キメ顔にならなかった理由（expression.decide と同じ境目）
+function exprWhy(it) {
+  const ex = it.ex || {}, m = ex.m || {}, T = (it.tool || it).ex || {};
+  const f = v => (v == null ? "—" : Number(v).toFixed(2));
+  const out = [];
+  if (it.known && (T.make !== ex.make || T.smile !== ex.smile)) out.push(`前に付けた答えを表示しています（ツールの判定：表情 ${T.make || "—"}・笑顔 ${T.smile || "—"}）`);
+  if (!ex.make) return out;
+  out.push(`笑顔「${ex.smile || "—"}」：${ex.smile_why || (ex.smile === "笑っていない" ? "写真全体を見ても笑顔とは出なかった" : ex.smile === "判定不可" ? "顔が見えない" : "")}`);
+  out.push(`表情「${lev(ex)}」：${ex.why || ""}` + (lev(ex) !== (E_OLD[ex.make] || ex.make) ? `（決まりの判定は ${E_OLD[ex.make] || ex.make}。キメ度・まぶた・あごの開きから境目の写真として「${lev(ex)}」）` : ""));
+  if (ex.kime != null) out.push(`キメ度（参考）${Math.round(ex.kime * 100)}%：口角の持ち上がり・口の端の影・唇の厚み・目線・左右差などから、答えで学習した度合い（判定は上の決まりのまま。50% 前後は境目の写真）`);
+  if (m.smile === undefined) return out;
+  if (ex.make === "自然な表情" || ex.make === "キメ顔") {
+    // キメ顔の条件（全部そろえばキメ顔）
+    const conds = [
+      ["カメラを見ている", it.g === "有", `目線 ${it.g || "—"}`, "目線を外している"],
+      ["大笑いではない", ex.smile !== "笑う", `笑顔 ${ex.smile}`, "口を開けて大きく笑っている"],
+      ["左右対称に整っている", m.asym < 0.06, `左右差 ${f(m.asym)}（0.06 未満で対称）`, "左右非対称"],
+      ["顔が正面寄り", Math.abs(m.yaw) < 0.15, `顔の向き ${f(Math.abs(m.yaw))}（0.15 未満で正面寄り）`, "顔が横を向いている"],
+      ["笑顔が口元だけ", m.smile < 0.3 || m.duchenne < 0.1, `口角 ${f(m.smile)}・目元の笑い ${f(m.duchenne)}`, "目元から笑っている"],
+    ];
+    const ng = conds.filter(c => !c[1]);
+    out.push(ng.length ? `キメ顔にならなかった理由：${ng.map(c => `${c[3]}（${c[2]}）`).join("、")}` :
+      `キメ顔の条件がそろった：${conds.map(c => c[0]).join("・")}`);
+  }
+  out.push(`脱力の目安：まぶた ${f(m.lid)}（0.40〜0.80 で半目）・あごの開き ${f(m.jaw)}（0.20 以上で口がぽかん、笑っていない時）`);
+  out.push(`そのほかの値：口角の上がり ${f(m.smile)}・目元の笑い ${f(m.eye_act)}・口の形 ${m.mouth || "—"}・口の端の影 ${f(m.corner_shadow)}・唇の厚み ${f(m.lips)}`);
+  const md = it.mood || {};
+  if (md.yy) out.push(`陽陰（Beta）：${md.yy}（度合い ${md.yy_v > 0 ? "+" : ""}${md.yy_v}。陽 +2〜陰 −2。${md.yy_far ? "顔が小さい・測れないので、人物全体の見た目から" : "顔の特徴と雰囲気から"}、陽陰の答えで学習）`);
+  if ((md.feel || []).length || (md.view || []).length)
+    out.push(`雰囲気（Beta）：${Object.entries(md.p || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join("・")}`);
+  return out;
+}
+lbLearn().onclick = e => e.stopPropagation();   // 答えのボタンを押しても閉じない
+document.addEventListener("keydown", e => {
+  if (!$("lightbox").classList.contains("open")) return;
+  if (e.target.closest && e.target.closest("textarea, input")) return;   // メモを書いている時
+  if (e.key === "Escape") $("lightbox").classList.remove("open");
+  else if (e.key === "ArrowLeft") { e.preventDefault(); stepLightbox(-1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); stepLightbox(1); }
+});
+
+// ---- 拡大表示で前・次の写真へ（いま一覧に表示されている写真の順）
+const visibleItems = () => items.filter(i => !i.card.hidden);
+function stepLightbox(dir) {
+  const vis = visibleItems(), i = vis.indexOf($("lightbox")._item);
+  const next = vis[i + dir];
+  if (next) openLightbox(next);
+}
+// ボタンを写真のすぐ左右に置く（写真は枠の中に縦横比を保って表示されているので、実際の表示位置を計算）
+function positionNav() {
+  const lb = $("lightbox"), img = lb.querySelector("img");
+  if (!lb.classList.contains("open") || !img.naturalWidth) return;
+  const s = lb.querySelector(".lb-stage").getBoundingClientRect(), box = lb.getBoundingClientRect();
+  const scale = Math.min(s.width / img.naturalWidth, s.height / img.naturalHeight);
+  const w = img.naturalWidth * scale, left = s.left + (s.width - w) / 2 - box.left;
+  const bw = $("lb-prev").offsetWidth, gap = 10, top = s.top - box.top + s.height / 2;
+  $("lb-prev").style.left = Math.max(8, left - gap - bw) + "px";
+  $("lb-next").style.left = Math.min(box.width - bw - 8, left + w + gap) + "px";
+  $("lb-prev").style.right = $("lb-next").style.right = "auto";
+  $("lb-prev").style.top = $("lb-next").style.top = top + "px";
+}
+addEventListener("resize", positionNav);
+function updateNav() {
+  const vis = visibleItems(), i = vis.indexOf($("lightbox")._item);
+  $("lb-prev").disabled = i <= 0;
+  $("lb-next").disabled = i < 0 || i >= vis.length - 1;
+}
+$("lb-prev").onclick = e => { e.stopPropagation(); stepLightbox(-1); };
+$("lb-next").onclick = e => { e.stopPropagation(); stepLightbox(1); };
+
+// ---- CSV で保存（Excel で開けるよう BOM 付き UTF-8）
+$("csv").onclick = () => {
+  const q = s => `"${String(s).replace(/"/g, '""')}"`;
+  const rows = [(liteMode ? ["ファイル名", "距離", "向き", "顔の大きさ(マス)"] : ["ファイル名", "距離", "向き", "目線", "顔の大きさ(マス)", "アクション", "表情", "キメ度(%)", "笑顔", "陽陰", "雰囲気", "見方"]).map(q).join(",")];
+  for (const it of items) {
+    const head = [it.name, it.d ?? "", it.o ?? (it.status === "err" ? "判定できませんでした" : "")];
+    rows.push((liteMode ? head.concat([it.cells ?? ""]) : it.lite ? head.concat(["", it.cells ?? "", "", "", "", "", "", "", ""]) :   // 簡易版で判定した写真は目線から下が空
+      head.concat([it.g ?? "", it.cells ?? "", (it.a || []).join("・"), lev(it.ex), (it.ex || {}).kime != null ? Math.round(it.ex.kime * 100) : "", (it.ex || {}).smile ?? "", (it.mood || {}).yy ?? "", ((it.mood || {}).feel || []).join("／"), ((it.mood || {}).view || []).join("／")])).map(q).join(","));
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + rows.join("\r\n")], { type: "text/csv" }));
+  a.download = "判定結果.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+// ---- 判定シートを PDF で保存（写真 1 枚につき 1 ページ。サーバーで 1 ページずつ描いて PDF に足していく）
+// 今表示している写真すべて（表示順）
+$("pdf").onclick = async () => {
+  const list = visibleItems().filter(i => i.status === "done");
+  if (!list.length) { toast("書き出す写真がありません"); return; }
+  const btn = $("pdf"), label = btn.textContent;
+  btn.disabled = true;
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join("");
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      btn.textContent = `PDFを作成中 ${i + 1} / ${list.length}`;
+      const info = { lite: liteMode || !!it.lite, name: it.name, o: it.o, d: it.d, g: it.g, a: (it.a || []).join("・"), em: lev(it.ex), es: (it.ex || {}).smile, cells: it.cells,
+                     mood_on: !!((it.mood || {}).p && Object.keys(it.mood.p).length), mood_feel: ((it.mood || {}).feel || []).join("／"), mood_view: ((it.mood || {}).view || []).join("／"), yy: (it.mood || {}).yy || "",   // 雰囲気（Beta） why: it.why, ov: it.ov, taken: it.taken, size: it.file.size,
+                     // 画面の「6分割線」「人物・顔認識枠」スイッチに合わせて、シートの写真にも重ねる
+                     grid: $("g6").getAttribute("aria-checked") === "true", overlay: $("ovsw").getAttribute("aria-checked") === "true",
+                     points: $("ptsw").getAttribute("aria-checked") === "true" };   // スイッチの表示どおり
+      const r = await fetch(`/api/sheet?id=${id}`, { method: "POST", body: it.file, headers: { "X-Info": encodeURIComponent(JSON.stringify(info)) } });
+      const j = await r.json().catch(() => ({ ok: false }));
+      if (!j.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    }
+    const res = await fetch(`/api/sheet.pdf?id=${id}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await res.blob());
+    const t = new Date(), z = n => String(n).padStart(2, "0");
+    a.download = `レビュー用_判定結果シート_${t.getFullYear()}${z(t.getMonth() + 1)}${z(t.getDate())}_${z(t.getHours())}${z(t.getMinutes())}${z(t.getSeconds())}.pdf`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(`判定結果をPDFで保存しました（${list.length} ページ）`);
+  } catch (err) {
+    toast(`PDFを作れませんでした（${err.message}）`);
+  } finally {
+    btn.textContent = label; btn.disabled = false;
+  }
+};
+</script>
+</body>
+</html>
