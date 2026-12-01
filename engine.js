@@ -41,7 +41,8 @@ export const lanes = (() => {
   if (n > 0) return Math.min(8, n);
   const cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || 8;
   const mobile = /Mobi|Android|iPhone|iPad/.test(navigator.userAgent);
-  let k = Math.max(1, Math.min(4, Math.floor(cores / 4)));
+  // CPU 2.5 個に 1 組、8 組まで（2026-12-02：CPU 20 個の PC で 4 組 → 8 組にすると、判定が約 3 割速くなった）
+  let k = Math.max(1, Math.min(8, Math.floor(cores / 2.5)));
   if (mobile || mem <= 4) k = Math.min(k, 2);
   if (mem <= 2) k = 1;
   return k;

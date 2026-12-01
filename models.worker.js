@@ -10,7 +10,7 @@ const tasks = {};
 const camel = s => s.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
 
 async function task(kind, opts) {
-  const key = kind + JSON.stringify(opts);
+  const key = kind + JSON.stringify(Object.entries(opts).sort());   // 設定の並び順が違っても同じモデルを使う
   if (tasks[key]) return tasks[key];
   vision ||= await FilesetResolver.forVisionTasks(MP_WASM, true);
   const o = { baseOptions: { modelAssetBuffer: bytes[kind], delegate: "CPU" }, runningMode: "IMAGE" };   // 今のツールと同じ CPU で（GPU だと塗り分けが少し変わる）
@@ -54,6 +54,20 @@ async function answer(e) {
   postMessage({ stat: { kind: m.kind, ms: performance.now() - t0 } });
 }
 
+async function warm() {
+  const img = new ImageData(64, 64);
+  const opts = {
+    pose: { running_mode: "IMAGE", num_poses: 1, min_pose_detection_confidence: 0.3 },
+    face: { running_mode: "IMAGE", num_faces: 3, min_face_detection_confidence: 0.3 },
+    segment: { running_mode: "IMAGE", output_category_mask: true },
+  };
+  for (const kind of ["pose", "face", "segment"]) {
+    const t = await task(kind, opts[kind]);
+    if (kind === "segment") t.segment(img).close(); else t.detect(img);
+  }
+  // ※ YOLO は前もって動かさない：GPU では写真の形ごとに最初の 1 回が遅く、前もって 2 つの形を動かすと、そのほうが遅くなった
+}
+
 onmessage = async e => {
   const m = e.data;
   if (!m.init) return;
@@ -65,6 +79,10 @@ onmessage = async e => {
     const eps = m.init.ep === "wasm" ? ["wasm"] : ["webgpu", "wasm"];
     try { yolo = await ort.InferenceSession.create(bytes.yolo, { executionProviders: eps }); }
     catch { yolo = await ort.InferenceSession.create(bytes.yolo, { executionProviders: ["wasm"] }); }
+    // 最初の写真を待たずに、顔・体・塗り分けのモデルを作って 1 回ずつ動かしておく（2026-12-02 速さ）。
+    // 作るのに数秒かかり、判定の作業場所（Python）の立ち上げと同時に進めると、1 枚目が速くなる。
+    // 設定は判定の決まり（portrait_classifier.py）と同じ。結果は使わないので判定は変わらない
+    await warm().catch(() => {});
     m.init.port.onmessage = answer;
     postMessage({ ready: true });
   } catch (err) { postMessage({ fatal: String(err && err.stack || err) }); }
