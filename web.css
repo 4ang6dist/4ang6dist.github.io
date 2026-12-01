@@ -6,6 +6,11 @@ body.web .start-opts, body.web .optrow, body.web .brow:has(#learnsw), body.web .
 /* 準備中・準備できなかった時は判定できないので、警告として赤で出す（2026-11-28）。準備ができたら緑 */
 #webstate:not(.ok) { color: #c62828; background: #fff5f5; border-color: #f2b8b8; }
 #webstate.ok { color: var(--accent, #2a7); }
+/* 準備の進み具合の棒グラフ（2026-12-01） */
+#webstate .plabel { margin-right: 8px; }
+#webstate .pbar { display: inline-block; width: 160px; height: 6px; border-radius: 3px; background: #f2d0d0; overflow: hidden; vertical-align: middle; }
+#webstate .pfill { display: block; height: 100%; width: 0; background: #c62828; transition: width .3s; }
+#webstate .pct { display: inline-block; min-width: 4ch; margin-left: 8px; text-align: right; font-variant-numeric: tabular-nums; }
 #webstate.hide { opacity: 0; pointer-events: none; }
 /* 最初の画面：タイトルとドロップの枠の間（2026-11-28）。消えても場所は残して、ボタンが動かないようにする */
 #webstate.in-start { position: static; display: table; margin: -6px auto 14px; box-shadow: none; }

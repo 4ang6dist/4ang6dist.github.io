@@ -23,10 +23,18 @@
 
   // ---- 準備の様子を画面の下に出す
   let bar;
-  const say = (t, done) => {
+  // 準備中は横の棒グラフと「〇〇%」で出す（2026-12-01）。準備ができた時・できなかった時は文字
+  const say = (t, done, frac) => {
     bar ||= Object.assign(document.createElement("div"), { id: "webstate" });
     place();
-    bar.textContent = t; bar.classList.toggle("ok", !!done);
+    if (frac != null) {
+      const pct = Math.round(frac * 100);
+      if (!bar.querySelector(".pfill")) bar.innerHTML = '<span class="plabel"></span><span class="pbar"><span class="pfill"></span></span><span class="pct"></span>';
+      bar.querySelector(".plabel").textContent = t;
+      bar.querySelector(".pfill").style.width = pct + "%";
+      bar.querySelector(".pct").textContent = pct + "%";
+      bar.title = `${t} ${pct}%`;
+    } else bar.textContent = t; bar.classList.toggle("ok", !!done);
     if (done) setTimeout(() => bar.classList.add("hide"), 5000);
   };
   // 最初の画面ではタイトルとドロップの枠の間に出す。判定を始めた後（最初の画面が消えた後）は画面の左下に出す（2026-11-28）
@@ -44,7 +52,7 @@
 
   let eng;
   const ready = window.crossOriginIsolated
-    ? import("./engine.js").then(async m => { eng = m; say("準備中…"); await m.prepare(t => say(t)); say(`準備ができました（${m.device}）`, true); return m; })
+    ? import("./engine.js").then(async m => { eng = m; say("判定の準備中", false, 0); await m.prepare((t, f) => say(t, false, f)); say(`準備ができました（${m.device}）`, true); return m; })
     : noCoi;
   ready.catch(e => say("準備できませんでした：" + e.message));
 

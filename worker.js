@@ -20,7 +20,9 @@ async function init(files, sab, p) {
   buf = new Uint8Array(sab);
   port = p;
   py = await loadPyodide();
+  postMessage({ step: 1 });   // 準備の進み具合（画面の棒グラフ用）
   await py.loadPackage(["numpy", "opencv-python", "pillow"]);
+  postMessage({ step: 2 });
   const dir = "/home/pyodide/engine/";
   for (const [name, url] of files) {
     const b = new Uint8Array(await (await fetch(url, { cache: "no-cache" })).arrayBuffer());   // 判定の決まりは毎回新しいか確かめる（直した決まりがすぐ使われるように。変わっていなければ取っておいたものを使う）
@@ -28,6 +30,7 @@ async function init(files, sab, p) {
     py.FS.mkdirTree(p.slice(0, p.lastIndexOf("/")));
     py.FS.writeFile(p, b);
   }
+  postMessage({ step: 3 });
   // MediaPipe のモデルは画面側で読むので、ここは場所だけ（portrait_classifier が中身を読もうとするため空のファイル）
   py.FS.mkdirTree(dir + "models");
   for (const n of ["pose_landmarker_heavy.task", "selfie_multiclass_256x256.tflite", "face_landmarker.task"]) py.FS.writeFile(dir + "models/" + n, new Uint8Array(0));

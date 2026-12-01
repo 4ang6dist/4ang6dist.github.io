@@ -53,7 +53,8 @@ self.__pjPool = () => pool;   // 確かめ用
 const addStat = (k, ms) => { const s = stats[k] ||= { n: 0, ms: 0 }; s.n++; s.ms += ms; };
 
 // ---- 1 組（判定の作業場所＋AI モデルの作業場所）
-function startLane(bytes, threads) {
+const LANE_STEPS = 5;   // 1 組の準備の段階の数（判定の作業場所 4：Python・部品・決まり・できあがり、AI モデルの作業場所 1）
+function startLane(bytes, threads, onStep = () => {}) {
   const sab = new SharedArrayBuffer(16 + (48 << 20));
   const ch = new MessageChannel();
   const lane = { busy: false, waiting: new Map() };
@@ -62,13 +63,14 @@ function startLane(bytes, threads) {
   lane.py = py; lane.model = model;
   const mReady = new Promise((ok, ng) => {
     model.onerror = e => ng(new Error(e.message || "AI モデルの作業場所を始められません"));
-    model.onmessage = e => { const m = e.data; if (m.ready) ok(); else if (m.fatal) ng(new Error(m.fatal)); else if (m.stat) addStat(m.stat.kind, m.stat.ms); };
+    model.onmessage = e => { const m = e.data; if (m.ready) { onStep(); ok(); } else if (m.fatal) ng(new Error(m.fatal)); else if (m.stat) addStat(m.stat.kind, m.stat.ms); };
   });
   const pReady = new Promise((ok, ng) => {
     py.onerror = e => ng(new Error(e.message || "判定の作業場所を始められません"));
     py.onmessage = e => {
       const m = e.data;
-      if (m.ready) { ok(); return; }
+      if (m.step) { onStep(); return; }
+      if (m.ready) { onStep(); ok(); return; }
       if (m.fatal) { ng(new Error(m.fatal)); return; }
       if (m.id && lane.waiting.has(m.id)) { lane.waiting.get(m.id)(m); lane.waiting.delete(m.id); }
     };
@@ -91,7 +93,7 @@ const READY_LIMIT = 300000;   // 準備は 5 分まで（遅い回線で初め�
 const JUDGE_LIMIT = 60000;   // 1 枚の判定は 1 分まで（ふつうは 1 秒以内）。超えたら作業場所が落ちたとみて作り直す
 let laneArgs = null;
 
-// ---- 準備（モデルを読み、作業場所を始める）。onProgress(文字)
+// ---- 準備（モデルを読み、作業場所を始める）。onProgress(文字, 進み具合 0〜1)：モデルの読み込みで半分、作業場所の立ち上げで残り半分
 export let device = "";
 export function workers() { return pool.length || lanes; }
 let pool = [];
@@ -101,13 +103,15 @@ export async function prepare(onProgress = () => {}) {
   const keys = Object.keys(MODELS), bytes = {};
   let got = 0, total = 0;
   const seen = {};
-  const show = () => onProgress(total ? `AI モデルを読み込み中 ${Math.round(got / 1048576)} / ${Math.round(total / 1048576)} MB` : `AI モデルを読み込み中 ${Math.round(got / 1048576)} MB`);
+  const show = () => onProgress("判定の準備中", total ? 0.5 * Math.min(1, got / total) : 0);
   await Promise.all(keys.map(k => modelBytes(k, (n, t) => { if (!seen[k]) { seen[k] = 1; total += t; } got += n; show(); }).then(b => bytes[k] = b)));
-  onProgress("判定の準備中…");
+  onProgress("判定の準備中", 0.5);
   if (!EP) EP = navigator.gpu && await navigator.gpu.requestAdapter().catch(() => null) ? "webgpu" : "wasm";
   const threads = +Q.get("threads") || Math.max(1, Math.min(4, Math.floor((navigator.hardwareConcurrency || 4) / lanes / 2)));
   laneArgs = [bytes, threads];
-  const all = Array.from({ length: lanes }, () => startLane(bytes, threads));
+  let steps = 0;
+  const step = () => onProgress("判定の準備中", 0.5 + 0.5 * Math.min(1, ++steps / (LANE_STEPS * lanes)));
+  const all = Array.from({ length: lanes }, () => startLane(bytes, threads, step));
   const settled = await Promise.allSettled(all.map(l => l.ready));
   // 準備できた組だけで判定する（メモリが足りずに落ちた組があっても止まらないように）
   pool = all.filter((l, i) => settled[i].status === "fulfilled");
