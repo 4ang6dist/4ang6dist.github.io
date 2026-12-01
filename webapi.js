@@ -51,8 +51,10 @@
   });
 
   let eng;
+  // 準備ができるまで、写真を入れるボタンは灰色にして押せないようにする（2026-12-01）
+  if (window.crossOriginIsolated) document.documentElement.classList.add("web-preparing");
   const ready = window.crossOriginIsolated
-    ? import("./engine.js").then(async m => { eng = m; say("判定の準備中", false, 0); await m.prepare((t, f) => say(t, false, f)); say(`準備ができました（${m.device}）`, true); return m; })
+    ? import("./engine.js").then(async m => { eng = m; say("判定の準備中", false, 0); await m.prepare((t, f) => say(t, false, f)); say("判定の準備中", false, 1); setTimeout(() => bar.classList.add("hide"), 600); document.documentElement.classList.remove("web-preparing"); return m; /* 準備ができたら 100% を見せて消し、ボタンを使えるようにする（「準備ができました」の文字は出さない。2026-12-01） */ })
     : noCoi;
   ready.catch(e => say("準備できませんでした：" + e.message));
 
