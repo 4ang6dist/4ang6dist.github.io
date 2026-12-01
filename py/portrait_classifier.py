@@ -467,7 +467,11 @@ def _get_face_landmarker():
     return _face_lm
 
 
-def mesh_head_upright(rot: np.ndarray, cx: float, cy: float, eye_d: float, valid: Optional[np.ndarray] = None) -> Optional[tuple]:
+HAIR_MAX_ABOVE_FLIP = float(os.environ.get("PJ_HAIR_MAX_FLIP", "0.6"))   # 顔の点が顔を上下さかさまに読んだ顔を取り直した時の頭頂の抑え（2026-12-02：0.5 だと頭頂が手前で止まった）
+
+
+def mesh_head_upright(rot: np.ndarray, cx: float, cy: float, eye_d: float, valid: Optional[np.ndarray] = None,
+                      hair_max: float = HAIR_MAX_ABOVE) -> Optional[tuple]:
     """まっすぐに起こした写真で、顔の点の顎先と顔の左右の端を取り、顔の幅の範囲で髪の上端（頭頂）を探す。
     （頭頂〜顎の長さ, [左, 頭頂, 右, 顎]（起こした写真の座標））。垂れた髪や首を頭に入れないため"""
     fl, sg = _get_face_landmarker(), _get_segmenter()
@@ -497,7 +501,7 @@ def mesh_head_upright(rot: np.ndarray, cx: float, cy: float, eye_d: float, valid
     band = ((mask == 1) | (mask == 3))[: int(fore) + 1, int(left):int(right) + 1]
     rows = np.nonzero(band.sum(axis=1) >= 3)[0]
     top = float(rows[0]) if len(rows) else fore
-    top = max(top, fore - HAIR_MAX_ABOVE * (chin - fore))   # 膨らんだ髪・広がった髪は頭に入れない（頭頂は額からこの範囲まで）
+    top = max(top, fore - hair_max * (chin - fore))   # 膨らんだ髪・広がった髪は頭に入れない（頭頂は額からこの範囲まで）
     if HAT_IN_HEAD and right - left >= HAT_MIN_FACE:
         # 帽子：塗り分けでは服（4）かその他（5）になる。額から上へ、顔の幅の多くが髪・顔・服・その他の行が続く所までを頭とし、
         # その中に服・その他（帽子）があれば、そこまでを頭頂とする
@@ -528,8 +532,23 @@ def mesh_head_upright(rot: np.ndarray, cx: float, cy: float, eye_d: float, valid
     return chin - top, [x1 + left, y1 + top, x1 + right, y1 + chin], resid, face_pts
 
 
+# 顔の点の鼻が、骨格の鼻と目の線の反対側なら、顔を上下さかさまに読んだとみなして取り直す（2026-12-02 採用：
+# 寝ていて手で顎が隠れた顔で、生え際を顎・手を頭頂と読んでいた。答えのある 1,503 枚で 4 枚よくなり、悪くなった写真なし）
+MESH_NOSE_SIDE = os.environ.get("PJ_MESH_NOSE_SIDE", "1") == "1"
+
+
+def _nose_side_ok(got, kp) -> bool:
+    """顔の点の鼻先が、骨格の鼻と同じく両目の線の同じ側にあるか（骨格の鼻が無い・顔の点が無い時は確かめない）"""
+    if not MESH_NOSE_SIDE or got is None or not got[4] or kp[NOSE, 2] < KP_CONF:
+        return True
+    (ax, ay), (bx, by), (nx, ny) = got[4][0], got[4][1], got[4][2]
+    ex, ey = (ax + bx) / 2, (ay + by) / 2
+    return (nx - ex) * (kp[NOSE, 0] - ex) + (ny - ey) * (kp[NOSE, 1] - ey) > 0
+
+
 def seg_head_upright(img: np.ndarray, box, kp: np.ndarray, roll: float, _retry: bool = True,
-                     _mesh_only: bool = False, center=None, size: Optional[float] = None, est_len: Optional[float] = None) -> Optional[tuple]:
+                     _mesh_only: bool = False, center=None, size: Optional[float] = None, est_len: Optional[float] = None,
+                     hair_max: Optional[float] = None) -> Optional[tuple]:
     """横倒し・かしげた顔：目を結ぶ線が水平になるよう写真を回してから頭（頭頂〜顎）の長さを測る。
     縦横の大きい方で測ると、横に広がった髪や首まで頭に入って大きく出すぎるため。
     （頭頂〜顎の長さ（画素）, 表示用の頭の範囲（元の写真の座標））を返す"""
@@ -545,30 +564,37 @@ def seg_head_upright(img: np.ndarray, box, kp: np.ndarray, roll: float, _retry: 
     rb = [corners[:, 0].min(), corners[:, 1].min(), corners[:, 0].max(), corners[:, 1].max()]
     eye_d = size if size is not None else float(np.hypot(kp[L_EYE, 0] - kp[R_EYE, 0], kp[L_EYE, 1] - kp[R_EYE, 1]))
     valid = cv2.warpAffine(np.full((H, W), 255, np.uint8), M, (nW, nH), borderValue=0)   # 元の写真が写っている範囲
-    mh = mesh_head_upright(rot, nW / 2, nH / 2, max(eye_d, 8.0), valid)
+    mh = mesh_head_upright(rot, nW / 2, nH / 2, max(eye_d, 8.0), valid, hair_max if hair_max is not None else HAIR_MAX_ABOVE)
     if mh is None and _mesh_only:
         return None
     if _retry:
         # 顔の点で傾きを測り直しながら、顔が真っすぐになるまで回し直す（最大 3 回）。
         # 人物の骨格の目の点がずれている（手が顔にかかっている等）と最初の起こし方が大きく違うので、角度を変えた所からも試す。
         # どこからも真っすぐにならなければ、顔の点は当てにならないとして髪と顔の範囲で測る
+        flipped = [False]   # 顔の点が顔を上下さかさまに読んだ結果を外したか
         def refine(r):
+            hm = HAIR_MAX_ABOVE_FLIP if flipped[0] else None
             for _ in range(3):
-                got = seg_head_upright(img, box, kp, r, _retry=False, _mesh_only=True, center=center, size=size)
+                got = seg_head_upright(img, box, kp, r, _retry=False, _mesh_only=True, center=center, size=size, hair_max=hm)
                 if got is None:
                     return None
                 if abs(got[3] - r) <= 5:
                     return got
                 r = got[3]
             return None
-        for off in (0, 30, -30, 60, -60, 90):
+        # 顔の点の鼻が骨格の鼻と反対側（顔を上下さかさまに読んだ）なら、その結果は使わず、さかさまに回した所からも試す（2026-12-02）
+        for off in ((0, 30, -30, 60, -60, 90) + ((180, 150, -150) if MESH_NOSE_SIDE else ())):
             got = refine(roll + off)
+            if got is not None and not _nose_side_ok(got, kp):
+                flipped[0] = True
+                continue
             if got is not None:
                 # 真横・まっすぐ・逆さまに近い（12° 以内）顔は、ちょうどその向きとみなす（手が顔にかかる等で傾きの測り方がぶれるため）
                 snap = round(got[3] / 90) * 90
                 if 0 < abs(got[3] - snap) <= 12:
-                    fixed = seg_head_upright(img, box, kp, snap, _retry=False, _mesh_only=True, center=center, size=size)
-                    if fixed is not None:
+                    fixed = seg_head_upright(img, box, kp, snap, _retry=False, _mesh_only=True, center=center, size=size,
+                                             hair_max=HAIR_MAX_ABOVE_FLIP if flipped[0] else None)
+                    if fixed is not None and _nose_side_ok(fixed, kp):
                         return fixed[:3] + (float(snap),) + fixed[4:]
                 return got
         mh = None
@@ -1676,7 +1702,7 @@ def save_json(path: Path, data):
     raise PermissionError(f"{path.name} に書き込めません（他のアプリで開かれていませんか）")
 
 
-ANALYZER_VERSION = "2026-12-02a"   # 判定ルールを変えたら更新（前回結果の使い回しを無効にする）
+ANALYZER_VERSION = "2026-12-02b"   # 判定ルールを変えたら更新（前回結果の使い回しを無効にする）
 POSE_MODEL = os.environ.get("PJ_POSE_MODEL", "yolo11s-pose.pt")   # 人物・骨格の検出モデル（engine に置く。2026-10-17 に yolov8n → yolo11s：付け直した答えで距離 1324 → 1397 枚）
 for _k in ("PJ_ANKLE_IN", "PJ_ANKLE_OUT", "PJ_CHEST_BELOW"):   # 試しに数字を変えて測った時は、使い回さないよう版に付ける
     if os.environ.get(_k):
