@@ -105,7 +105,10 @@ LYING_FACE_SH = 0.2     # 肩の確信度がこれ以上なら「肩が写って
 LYING_CROWN_CUT_CHIN = os.environ.get("PJ_LYING_CROWN_CUT_CHIN", "0") == "1"   # 頭頂が切れていたら肩があっても顎上（試したが外れたので今は使わない）
 LYING_FACE_MIN = 1.75   # 横のマスで数えてこれ以上（胸上より近い）の時だけ「顔のアップ」とみなす（寝そべりの全身は今のまま）
 HEAD_FIRST_MARGIN = float(os.environ.get("PJ_HEAD_FIRST_MARGIN", "0.15"))   # 体の写り方で 1 段動かすのは、頭が境目からこの割合以内の時だけ
-HEAD_FIRST_MARGIN_LAND = float(os.environ.get("PJ_HEAD_FIRST_MARGIN_LAND", "0.25"))   # 横長の写真は 25% 以内（2026-10-16：見直し 88 枚で 52 → 57 枚、全体 664 → 669 / 700 枚）
+HEAD_FIRST_MARGIN_LAND = float(os.environ.get("PJ_HEAD_FIRST_MARGIN_LAND", "0.25"))
+# 横長の写真でも、全身と風景の境目（0.35 マス）だけは縦と同じ 15% 以内（2026-12-02：海辺の小さな全身 3 枚が全身に動かされていた。
+# 答えのある横写真 79 枚で 72 → 75 枚、悪くなった写真なし）
+HEAD_FIRST_MARGIN_LAND_SCENE = float(os.environ.get("PJ_HEAD_FIRST_MARGIN_LAND_SCENE", "0.15"))   # 横長の写真は 25% 以内（2026-10-16：見直し 88 枚で 52 → 57 枚、全体 664 → 669 / 700 枚）
 ROLL_NOMESH_EST = os.environ.get("PJ_ROLL_NOMESH_EST", "1") == "1"   # 傾いた顔で顔の点のモデルが顔を見つけられない時は、髪と顔の範囲ではなく顔の点からの見積もりの長さを傾きに沿って数える（2026-10-16 採用：見上げた横顔で首や垂れた髪まで頭に入っていた）
 ROLL_SEG_DEG = float(os.environ.get("PJ_ROLL_SEG", "45"))   # 目を結ぶ線がこの角度以上傾いた顔（寝そべり等）は顔を起こして頭を測る（0＝使わない。2026-10-15）
 SHARP_MAIN = os.environ.get("PJ_SHARP_MAIN", "1") == "1"   # 手前で切れたボケた人より、ピントの合った全身の人を主役にする（2026-10-15）
@@ -1000,6 +1003,8 @@ def head_first(frame_label: str, why: list, img_h: int, img_w: int, roll_poly, h
         k = i + (1 if j > i else -1)                       # 体の写り方の側へ 1 段
         b = DISTANCE_BINS[min(i, k)][0]                     # その 2 つの区分の境目（マス）
         margin = HEAD_FIRST_MARGIN_LAND if img_w > img_h else HEAD_FIRST_MARGIN
+        if img_w > img_h and order[min(i, k)] == "0.5全身":   # 全身と風景の境目
+            margin = HEAD_FIRST_MARGIN_LAND_SCENE
         if b > 0 and abs(hc - b) / b <= margin:
             label = order[k]
             out.append(f"{head_label} → {label}：頭が境目 {b:g} マスに近く、体の写り方では {frame_label}")
@@ -1671,7 +1676,7 @@ def save_json(path: Path, data):
     raise PermissionError(f"{path.name} に書き込めません（他のアプリで開かれていませんか）")
 
 
-ANALYZER_VERSION = "2026-11-28f"   # 判定ルールを変えたら更新（前回結果の使い回しを無効にする）
+ANALYZER_VERSION = "2026-12-02a"   # 判定ルールを変えたら更新（前回結果の使い回しを無効にする）
 POSE_MODEL = os.environ.get("PJ_POSE_MODEL", "yolo11s-pose.pt")   # 人物・骨格の検出モデル（engine に置く。2026-10-17 に yolov8n → yolo11s：付け直した答えで距離 1324 → 1397 枚）
 for _k in ("PJ_ANKLE_IN", "PJ_ANKLE_OUT", "PJ_CHEST_BELOW"):   # 試しに数字を変えて測った時は、使い回さないよう版に付ける
     if os.environ.get(_k):
