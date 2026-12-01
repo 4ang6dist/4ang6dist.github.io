@@ -161,3 +161,15 @@ body.web:not(.has-result) .web-legal a + a::before { content: "・"; margin: 0 8
   body.web:not(.has-result) #drop .lead { font-size: 15px; }
   body.web:not(.has-result) #drop .actions #pick-folder { padding: 18px 28px; }
 }
+
+/* 向き・距離の札は 1 行に収める（2026-12-01）：札の余白と間を詰め、カードを少し広げる。とても狭い画面だけ折り返す */
+body.web:not(.has-result) #drop .intro { max-width: 960px; }
+body.web:not(.has-result) #drop .intro .col { max-width: 470px; padding-left: 22px; padding-right: 22px; }
+body.web:not(.has-result) #drop .intro .wchips { flex-wrap: nowrap; gap: 5px; }
+body.web:not(.has-result) #drop .intro .wchips i { padding: 3px 10px; white-space: nowrap; }
+@media (max-width: 600px) {
+  body.web:not(.has-result) #drop .intro .col { padding-left: 16px; padding-right: 16px; }
+  body.web:not(.has-result) #drop .intro .wchips { gap: 4px; }
+  body.web:not(.has-result) #drop .intro .wchips i { font-size: 11.5px; padding: 3px 7px; }
+}
+@media (max-width: 380px) { body.web:not(.has-result) #drop .intro .wchips { flex-wrap: wrap; } }
