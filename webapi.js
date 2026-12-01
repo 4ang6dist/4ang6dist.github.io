@@ -68,7 +68,7 @@
       el.innerHTML = '<div class="sky"></div><div class="glow"></div>' +
         '<div class="cloud c1"></div><div class="cloud c2"></div><div class="cloud c3"></div><div class="cloud c4"></div><div class="cloud c5"></div><div class="cloud c6"></div>' +
         `<div class="sparks">${sparks}</div>` +
-        '<div class="center"><div class="name">4角度6距離判定ツール</div><div class="sub">判定の準備中</div>' +
+        '<div class="center"><div class="sub">判定の準備中</div>' +
         '<div class="ibar"><span class="ifill"></span></div><div class="ipct">0%</div></div>';
       document.body.appendChild(el);
       document.documentElement.classList.add("web-intro");
