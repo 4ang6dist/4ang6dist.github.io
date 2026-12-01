@@ -54,10 +54,10 @@ const addStat = (k, ms) => { const s = stats[k] ||= { n: 0, ms: 0 }; s.n++; s.ms
 
 // ---- 1 組（判定の作業場所＋AI モデルの作業場所）
 const LANE_STEPS = 5;   // 1 組の準備の段階の数（判定の作業場所 4：Python・部品・決まり・できあがり、AI モデルの作業場所 1）
-function startLane(bytes, threads, onStep = () => {}) {
+function startLane(bytes, threads, onStep = () => {}, ep = "wasm") {
   const sab = new SharedArrayBuffer(16 + (48 << 20));
   const ch = new MessageChannel();
-  const lane = { busy: false, waiting: new Map() };
+  const lane = { busy: false, waiting: new Map(), ep };
   const model = new Worker(at("models.worker.js"), { type: "module" });
   const py = new Worker(at("worker.js"));
   lane.py = py; lane.model = model;
@@ -75,7 +75,7 @@ function startLane(bytes, threads, onStep = () => {}) {
       if (m.id && lane.waiting.has(m.id)) { lane.waiting.get(m.id)(m); lane.waiting.delete(m.id); }
     };
   });
-  model.postMessage({ init: { sab, port: ch.port2, bytes, ep: EP, threads } }, [ch.port2]);
+  model.postMessage({ init: { sab, port: ch.port2, bytes, ep, threads } }, [ch.port2]);
   py.postMessage({ init: PY, sab, port: ch.port1 }, [ch.port1]);
   // 準備に時間がかかりすぎたら、その組はあきらめる（作業場所が落ちると知らせが来ないため。2026-11-28 判定が始まらないことがあった）
   lane.ready = Promise.race([Promise.all([mReady, pReady]),
@@ -106,27 +106,56 @@ export async function prepare(onProgress = () => {}) {
   const show = () => onProgress("判定の準備中", total ? 0.5 * Math.min(1, got / total) : 0);
   await Promise.all(keys.map(k => modelBytes(k, (n, t) => { if (!seen[k]) { seen[k] = 1; total += t; } got += n; show(); }).then(b => bytes[k] = b)));
   onProgress("判定の準備中", 0.5);
-  if (!EP) EP = navigator.gpu && await navigator.gpu.requestAdapter().catch(() => null) ? "webgpu" : "wasm";
   const threads = +Q.get("threads") || Math.max(1, Math.min(4, Math.floor((navigator.hardwareConcurrency || 4) / lanes / 2)));
   laneArgs = [bytes, threads];
   let steps = 0;
   const step = () => onProgress("判定の準備中", 0.5 + 0.5 * Math.min(1, ++steps / LANE_STEPS));
-  // ページを開いた時は 1 組だけ用意する（2026-12-02）。4 組が一度に GPU を使って立ち上がると、
-  // 同じ Chrome で見ている動画（TVer など）が固まる・エラーになった。残りの組は判定を始めた時に足す（grow）
-  const first = startLane(bytes, threads, step);
+  // ページを開いた時は、GPU を使わない組を 1 つだけ用意する（2026-12-02）。
+  // GPU を使う組を立ち上げると、組が 1 つでも、同じ Chrome で見ている動画（TVer など）が固まる・エラーになった。
+  // GPU は判定している間だけ使う（grow で GPU の組を立ち上げ、判定が終わってしばらくしたら片付ける＝idle）
+  const first = startLane(bytes, threads, step, "wasm");
   try { await first.ready; } catch (e) { stopLane(first); throw e; }
   pool = [first];
-  device = (EP === "webgpu" ? "GPU（WebGPU）" : "CPU（WebAssembly）") + (lanes > 1 ? `・${lanes} 枚ずつ同時に判定` : "");
+  device = "CPU（WebAssembly）";
 }
-// 判定を始めた時に、残りの組を足す。準備ができた組から順に判定に加わる（落ちた組は使わないだけで、判定は止まらない）
+// 判定を始めた時に、判定用の組を立ち上げる。GPU が使えれば GPU の組を lanes 組、使えなければ CPU の組を足して lanes 組にする。
+// 準備ができた組から順に判定に加わる。GPU の組が加わったら、CPU の組は今の写真が終わり次第外す（落ちた組は使わないだけで、判定は止まらない）
+// ※ GPU でも CPU でも距離・向きは同じ（2026-12-02 この PC の Chrome で 43 枚を比べて同じ）
 let grown = false;
-function grow() {
+async function grow() {
   if (grown || !laneArgs) return;
   grown = true;
-  for (let i = 1; i < lanes; i++) {
-    const lane = startLane(...laneArgs);
-    lane.ready.then(() => { pool.push(lane); pump(); }, () => stopLane(lane));
+  clearTimeout(idleTimer);
+  if (!EP) EP = navigator.gpu && await navigator.gpu.requestAdapter().catch(() => null) ? "webgpu" : "wasm";
+  const n = EP === "webgpu" ? lanes : lanes - pool.length;
+  for (let i = 0; i < n; i++) {
+    const lane = startLane(...laneArgs, () => {}, EP);
+    lane.ready.then(() => {
+      if (!grown) { stopLane(lane); return; }   // 立ち上がる前に片付けることになった
+      pool.push(lane);
+      if (EP === "webgpu") { pool.filter(l => l.ep !== "webgpu" && !l.busy).forEach(l => { pool = pool.filter(x => x !== l); stopLane(l); }); }
+      device = (EP === "webgpu" ? "GPU（WebGPU）" : "CPU（WebAssembly）") + (lanes > 1 ? `・${lanes} 枚ずつ同時に判定` : "");
+      pump();
+    }, () => stopLane(lane));
   }
+}
+// 判定が終わって IDLE_MS 何もしなければ、GPU の組を片付けて、GPU を使わない組 1 つに戻す（動画が固まらないように）
+const IDLE_MS = 10000;
+let idleTimer = null;
+function idleCheck() {
+  clearTimeout(idleTimer);
+  if (queue.length || pool.some(l => l.busy) || !pool.some(l => l.ep === "webgpu")) return;
+  idleTimer = setTimeout(() => {
+    if (queue.length || pool.some(l => l.busy)) return;
+    grown = false;
+    const keep = pool.find(l => l.ep !== "webgpu");
+    if (keep) { pool.filter(l => l !== keep).forEach(stopLane); pool = [keep]; device = "CPU（WebAssembly）"; return; }
+    const cpu = startLane(...laneArgs, () => {}, "wasm");
+    cpu.ready.then(() => {
+      if (grown || queue.length || pool.some(l => l.busy)) { stopLane(cpu); return; }   // そのあいだに判定が始まった
+      const old = pool; pool = [cpu]; old.forEach(stopLane); device = "CPU（WebAssembly）";
+    }, () => stopLane(cpu));
+  }, IDLE_MS);
 }
 
 // 空いている組に渡す
@@ -143,7 +172,9 @@ function pump() {
         if (++job.tries < 2) { queue.unshift(job); pump(); return; }
         m = { error: "判定の途中で止まりました" };
       }
-      lane.busy = false; addStat("judge", performance.now() - t0); job.done(m); pump();
+      lane.busy = false; addStat("judge", performance.now() - t0); job.done(m);
+      if (lane.ep !== "webgpu" && pool.some(l => l.ep === "webgpu")) { pool = pool.filter(l => l !== lane); stopLane(lane); }   // GPU の組がそろったら CPU の組は外す
+      pump(); idleCheck();
     });
     lane.py.postMessage({ judge: { id: job.id, bytes: job.bytes.slice() } });   // 写しを渡す（もう一度判定する時のために元を残す）
   }
@@ -153,7 +184,7 @@ function pump() {
 function restartLane(lane) {
   const i = pool.indexOf(lane);
   if (i < 0) return;
-  const fresh = startLane(...laneArgs);
+  const fresh = startLane(...laneArgs, () => {}, lane.ep);
   fresh.busy = true;   // 準備ができるまでは使わない
   pool[i] = fresh;
   stopLane(lane);   // 待っていた写真は並びに戻る
