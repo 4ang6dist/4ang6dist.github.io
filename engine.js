@@ -95,7 +95,7 @@ let laneArgs = null;
 
 // ---- 準備（モデルを読み、作業場所を始める）。onProgress(文字, 進み具合 0〜1)：モデルの読み込みで半分、作業場所の立ち上げで残り半分
 export let device = "";
-export function workers() { return pool.length || lanes; }
+export function workers() { return lanes; }   // 判定を始めると lanes 組まで増やすので、その数だけ写真を渡してもらう
 let pool = [];
 const queue = [];
 export async function prepare(onProgress = () => {}) {
@@ -110,14 +110,23 @@ export async function prepare(onProgress = () => {}) {
   const threads = +Q.get("threads") || Math.max(1, Math.min(4, Math.floor((navigator.hardwareConcurrency || 4) / lanes / 2)));
   laneArgs = [bytes, threads];
   let steps = 0;
-  const step = () => onProgress("判定の準備中", 0.5 + 0.5 * Math.min(1, ++steps / (LANE_STEPS * lanes)));
-  const all = Array.from({ length: lanes }, () => startLane(bytes, threads, step));
-  const settled = await Promise.allSettled(all.map(l => l.ready));
-  // 準備できた組だけで判定する（メモリが足りずに落ちた組があっても止まらないように）
-  pool = all.filter((l, i) => settled[i].status === "fulfilled");
-  all.filter(l => !pool.includes(l)).forEach(stopLane);
-  if (!pool.length) throw settled[0].reason;
-  device = (EP === "webgpu" ? "GPU（WebGPU）" : "CPU（WebAssembly）") + (pool.length > 1 ? `・${pool.length} 枚ずつ同時に判定` : "");
+  const step = () => onProgress("判定の準備中", 0.5 + 0.5 * Math.min(1, ++steps / LANE_STEPS));
+  // ページを開いた時は 1 組だけ用意する（2026-12-02）。4 組が一度に GPU を使って立ち上がると、
+  // 同じ Chrome で見ている動画（TVer など）が固まる・エラーになった。残りの組は判定を始めた時に足す（grow）
+  const first = startLane(bytes, threads, step);
+  try { await first.ready; } catch (e) { stopLane(first); throw e; }
+  pool = [first];
+  device = (EP === "webgpu" ? "GPU（WebGPU）" : "CPU（WebAssembly）") + (lanes > 1 ? `・${lanes} 枚ずつ同時に判定` : "");
+}
+// 判定を始めた時に、残りの組を足す。準備ができた組から順に判定に加わる（落ちた組は使わないだけで、判定は止まらない）
+let grown = false;
+function grow() {
+  if (grown || !laneArgs) return;
+  grown = true;
+  for (let i = 1; i < lanes; i++) {
+    const lane = startLane(...laneArgs);
+    lane.ready.then(() => { pool.push(lane); pump(); }, () => stopLane(lane));
+  }
 }
 
 // 空いている組に渡す
@@ -159,6 +168,6 @@ export function judge(data) {
   const b = new Uint8Array(data);
   return new Promise((ok, ng) => {
     queue.push({ id: nextId++, bytes: b, tries: 0, done: m => m.error ? ng(new Error(m.error)) : ok(JSON.parse(m.result.replace(/(?<=[:\[,]\s*)-?(?:NaN|Infinity)(?=\s*[,}\]])/g, "null"))) });
-    pump();
+    grow(); pump();
   });
 }
