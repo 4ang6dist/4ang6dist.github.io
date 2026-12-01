@@ -265,7 +265,9 @@ table.sum { border-collapse: collapse; font-variant-numeric: tabular-nums; font-
 .sum td button:hover { background: var(--accent-bg); }
 .sum td.zero button { color: var(--faint); }
 .sum .tot { font-weight: 700; }
-.sum td.ng { vertical-align: middle; }
+.sum td.ng { vertical-align: middle; position: relative; }
+/* 判定不可の縦長の枠は、枠の中のどこを押しても選べるように、ボタンを枠いっぱいに広げる（2026-12-02） */
+.sum td.ng button { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 /* 向きの見出しの枚数は 3 桁分の幅に揃える（枚数で前後左右の位置がずれないように。2026-11-28） */
 .sum .ct { display: inline-block; min-width: 5ch; text-align: left; font-variant-numeric: tabular-nums; }
 .sum td.sel button { background: var(--accent); color: var(--accent-text); }
