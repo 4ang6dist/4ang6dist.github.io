@@ -122,3 +122,42 @@ body.web:not(.has-result) #drop .intro .hd { color: var(--ink); border-color: rg
 body.web:not(.has-result) #drop .intro li, body.web:not(.has-result) #drop .note { color: var(--ink-sub); }
 body.web:not(.has-result) #drop .intro li b { color: var(--ink); }
 body.web:not(.has-result) .web-legal a, body.web:not(.has-result) #drop .readme-foot a { color: var(--ink-sub); }
+
+/* ---- スタート画面の文字まわりのデザイン（2026-12-01） ---- */
+/* 説明文：少し大きく、細めで、ゆったり */
+body.web:not(.has-result) #drop .lead { font-size: 17px; font-weight: 400; line-height: 2; letter-spacing: .03em; margin: 4px auto 34px; max-width: 640px; }
+body.web:not(.has-result) #drop .lead b { font-weight: 700; }
+/* 「わかること」「できること」：小さなすりガラスのカードを横に並べる */
+body.web:not(.has-result) #drop .intro { gap: 18px; margin: 0 auto 30px; max-width: 880px; align-items: stretch; }
+body.web:not(.has-result) #drop .intro .col { flex: 1 1 320px; max-width: 430px; padding: 20px 24px 18px; border-radius: 20px;
+  background: rgba(255,255,255,.45); border: 1px solid var(--card-line); box-shadow: 0 4px 18px rgba(61,75,99,.06); }
+@media (prefers-color-scheme: dark) { body.web:not(.has-result) #drop .intro .col { background: rgba(255,255,255,.05); } }
+body.web:not(.has-result) #drop .intro .hd { font-size: 12px; font-weight: 700; letter-spacing: .3em; color: var(--ink-sub);
+  border: 0; padding: 0; margin: 0 0 12px; }
+body.web:not(.has-result) #drop .intro ul { list-style: none; padding: 0; margin: 0; font-size: 14px; line-height: 1.7; }
+body.web:not(.has-result) #drop .intro li { margin: 0 0 10px; }
+body.web:not(.has-result) #drop .intro li:last-child { margin-bottom: 0; }
+body.web:not(.has-result) #drop .intro li b { display: block; font-size: 14px; margin-bottom: 4px; letter-spacing: .04em; }
+/* 向き・距離の丸い札 */
+body.web:not(.has-result) #drop .intro .wchips { display: flex; flex-wrap: wrap; gap: 6px; }
+body.web:not(.has-result) #drop .intro .wchips i { font-style: normal; font-size: 13px; padding: 3px 12px; border-radius: 999px; color: var(--ink);
+  background: rgba(255,255,255,.75); border: 1px solid rgba(143,182,236,.55); box-shadow: 0 1px 4px rgba(111,159,230,.12); }
+@media (prefers-color-scheme: dark) { body.web:not(.has-result) #drop .intro .wchips i { background: rgba(255,255,255,.08); border-color: rgba(143,182,236,.35); } }
+/* 注意書き：小さめ、行頭は控えめな丸印 */
+body.web:not(.has-result) #drop .wnote { list-style: none; padding: 0; margin: 0 auto; width: fit-content; max-width: 100%; text-align: left;
+  font-size: 12.5px; line-height: 1.9; color: var(--ink-sub); }
+body.web:not(.has-result) #drop .wnote li { position: relative; padding-left: 16px; }
+body.web:not(.has-result) #drop .wnote li::before { content: ""; position: absolute; left: 2px; top: .8em; width: 5px; height: 5px; border-radius: 50%;
+  background: linear-gradient(135deg, #8fb6ec, #e7a3b9); }
+/* Readme・利用規約など：1 行に控えめに並べ、区切りの点を入れる */
+body.web:not(.has-result) #drop .readme-foot { margin: 26px 0 0; }
+body.web:not(.has-result) #drop .readme-foot .readme { font-size: 12.5px; padding: 4px 16px; border-radius: 999px; color: var(--ink);
+  background: rgba(255,255,255,.6); border: 1px solid var(--card-line); text-decoration: none; }
+body.web:not(.has-result) .web-legal { margin-top: 12px; font-size: 11.5px; letter-spacing: .04em; }
+body.web:not(.has-result) .web-legal a { margin: 0; }
+body.web:not(.has-result) .web-legal a + a::before { content: "・"; margin: 0 8px; color: var(--ink-sub); opacity: .6; }
+@media (max-width: 600px) {   /* スマホ：カードは縦に並べ、余白を少し詰める */
+  body.web:not(.has-result) #drop { padding: 40px 18px 32px; }
+  body.web:not(.has-result) #drop .lead { font-size: 15px; }
+  body.web:not(.has-result) #drop .actions #pick-folder { padding: 18px 28px; }
+}

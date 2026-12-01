@@ -444,10 +444,10 @@ body.learnmode #lightbox .lb-learn:not(:empty) { display: grid; grid-template-co
     <h1 class="title">4角度6距離判定ツール</h1>
     <p class="big" id="drop-title">写真・フォルダをここにドロップ</p>
     <div class="actions">
-      <button class="btn primary" id="pick-folder"><span class="t1">写真・フォルダをここにドロップ</span><span class="t2">またはクリックして写真を選ぶ</span></button>
+      <button class="btn primary" id="pick-folder"><span class="t1">写真・フォルダをここにドロップ</span><span class="t2">またはクリックして選ぶ</span></button>
     </div>
-    <p class="lead">ポートレート写真の<b>距離</b>（顎上〜風景）と<b>向き</b>（前・後・左・右）を自動で判定します。<br>
-      結果は枚数表と写真の一覧で確かめられ、絞り込んだ写真だけをまとめて保存することも出来ます。</p>
+    <p class="lead">ポートレート写真を、<b>距離</b>と<b>向き</b>で自動で仕分けます。<br>
+      どの距離・どの向きの写真が何枚あるか、枚数表と一覧でひと目で分かります。</p>
     <div class="start-opts">
     <div class="start-mode">
       <span>判定モード</span><span class="optseg" id="modeseg" role="group" aria-label="判定モード"><button data-m="lite" title="距離と向きだけを判定する（目線・アクション・表情・雰囲気などは出さない。約 1.7 倍速い）。距離・向きの結果はフルバージョンと同じ">簡易版</button><button data-m="full" title="距離・向きに加えて、目線・アクション・表情・雰囲気・陽陰まで判定する">フルバージョン</button></span></div>
@@ -458,10 +458,10 @@ body.learnmode #lightbox .lb-learn:not(:empty) { display: grid; grid-template-co
     </div>
     <div class="intro">
       <div class="col">
-        <div class="hd">判定できること</div>
+        <div class="hd">わかること</div>
         <ul>
-          <li><b>4 角度</b>：前・後・左・右</li>
-          <li><b>6 距離</b>：5 顎上・4 鎖骨上・2 胸上・1.5 膝上・0.5 全身・0.2 風景</li>
+          <li class="chiprow"><b>向き</b><span class="wchips"><i>前</i><i>後</i><i>左</i><i>右</i></span></li>
+          <li class="chiprow"><b>距離</b><span class="wchips"><i>5顎上</i><i>4鎖骨上</i><i>2胸上</i><i>1.5膝上</i><i>0.5全身</i><i>0.2風景</i></span></li>
           <li class="full"><b>目線</b>：有・無（カメラと目が合っているか）</li>
           <li class="full"><b>アクション</b>（Beta 版）：座る・寝る・歩く・走る・ジャンプ・登る・振り返る</li>
           <li class="full"><b>表情</b>（Beta 版）：キメ顔・ややキメ・自然・やや脱力・脱力と、笑顔（笑っていない・微笑む・笑う）</li>
@@ -471,16 +471,16 @@ body.learnmode #lightbox .lb-learn:not(:empty) { display: grid; grid-template-co
         </ul>
       </div>
       <div class="col">
-        <div class="hd">ツールでできること</div>
+        <div class="hd">できること</div>
         <ul>
-          <li><b>枚数表と写真一覧</b>：判定結果ごとに絞り込んで見る</li>
-          <li><b>人物検出結果の表示</b>：人物の枠・頭の枠・顔や体の点と 6 分割線を写真に重ねる</li>
+          <li><b>枚数表と一覧</b>距離と向きで絞り込んで見る</li>
+          <li><b>写真に重ねて表示</b>人物の枠・顔や体の点・6 分割線</li>
         </ul>
       </div>
     </div>
-    <p class="note">・JPEG・PNG などの画像に対応（長辺 800px 以上を推奨。RAW・HEIC は判定できません）<br>
-      ・写真はこのブラウザの中で判定するだけで、どこにも送りません<br>
-      ・元の写真に変更を加えたり、削除したりすることは一切ありません</p>
+    <ul class="note wnote"><li>JPEG・PNG に対応（長辺 800px 以上がおすすめ。RAW・HEIC は判定できません）</li>
+      <li>写真はこのブラウザの中だけで判定し、どこにも送りません</li>
+      <li>元の写真を書き換えたり、消したりすることはありません</li></ul>
     <p class="readme-foot"><a class="readme" href="README.html" target="_blank" rel="noopener" title="使い方・判定基準・リファレンス（別のタブで開く）">Readme</a>
       <span class="pill learn">読み込み中…</span></p>
     <div class="start-models" id="start-models" title="判定に使っているモデル・ツール"></div>
