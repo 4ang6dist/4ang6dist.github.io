@@ -25,6 +25,7 @@
   let bar;
   // 準備中は横の棒グラフと「〇〇%」で出す（2026-12-01）。準備ができた時・できなかった時は文字
   const say = (t, done, frac) => {
+    if (frac != null) intro.set(frac);
     bar ||= Object.assign(document.createElement("div"), { id: "webstate" });
     place();
     if (frac != null) {
@@ -50,13 +51,57 @@
     new MutationObserver(place).observe(document.body, { attributes: true, attributeFilter: ["class"] });   // 判定を始めたら左下へ移す
   });
 
+  // ---- 準備のあいだの演出（2026-12-01）：画面全体を雲の中のようにして、これから何か始まる感じを出す。
+  // 雲は流れ、光の粒がきらめき、真ん中に進み具合。100% になったら雲が晴れるように消える。
+  // 演出は見た目だけ（下の画面への写真のドロップは通す）
+  const intro = (() => {
+    let el = null;
+    const make = () => {
+      if (el || !document.body || document.body.classList.contains("has-result")) return;
+      el = document.createElement("div");
+      el.id = "webintro";
+      let sparks = "";
+      for (let i = 0; i < 28; i++) {
+        const x = Math.random() * 100, y = Math.random() * 100, d = (Math.random() * 4).toFixed(2), s = (2 + Math.random() * 3).toFixed(1);
+        sparks += `<i style="left:${x}%;top:${y}%;animation-delay:${d}s;width:${s}px;height:${s}px"></i>`;
+      }
+      el.innerHTML = '<div class="sky"></div><div class="glow"></div>' +
+        '<div class="cloud c1"></div><div class="cloud c2"></div><div class="cloud c3"></div><div class="cloud c4"></div><div class="cloud c5"></div><div class="cloud c6"></div>' +
+        `<div class="sparks">${sparks}</div>` +
+        '<div class="center"><div class="name">4角度6距離判定ツール</div><div class="sub">判定の準備中</div>' +
+        '<div class="ibar"><span class="ifill"></span></div><div class="ipct">0%</div></div>';
+      document.body.appendChild(el);
+      document.documentElement.classList.add("web-intro");
+    };
+    return {
+      show: make,
+      set(frac) {
+        make();
+        if (!el) return;
+        const pct = Math.round(frac * 100);
+        el.querySelector(".ifill").style.width = pct + "%";
+        el.querySelector(".ipct").textContent = pct + "%";
+      },
+      done(delay = 500) {
+        if (!el) return;
+        const e = el; el = null;
+        setTimeout(() => {
+          e.classList.add("open");   // 雲が晴れる
+          document.documentElement.classList.remove("web-intro");
+          setTimeout(() => e.remove(), 1400);
+        }, delay);
+      },
+    };
+  })();
+  document.addEventListener("DOMContentLoaded", () => { if (window.crossOriginIsolated) intro.show(); });
+
   let eng;
   // 準備ができるまで、写真を入れるボタンは灰色にして押せないようにする（2026-12-01）
   if (window.crossOriginIsolated) document.documentElement.classList.add("web-preparing");
   const ready = window.crossOriginIsolated
-    ? import("./engine.js").then(async m => { eng = m; say("判定の準備中", false, 0); await m.prepare((t, f) => say(t, false, f)); say("判定の準備中", false, 1); setTimeout(() => bar.classList.add("hide"), 600); document.documentElement.classList.remove("web-preparing"); return m; /* 準備ができたら 100% を見せて消し、ボタンを使えるようにする（「準備ができました」の文字は出さない。2026-12-01） */ })
+    ? import("./engine.js").then(async m => { eng = m; say("判定の準備中", false, 0); await m.prepare((t, f) => say(t, false, f)); say("判定の準備中", false, 1); setTimeout(() => bar.classList.add("hide"), 600); intro.done(); document.documentElement.classList.remove("web-preparing"); return m; /* 準備ができたら 100% を見せて消し、ボタンを使えるようにする（「準備ができました」の文字は出さない。2026-12-01） */ })
     : noCoi;
-  ready.catch(e => say("準備できませんでした：" + e.message));
+  ready.catch(e => { intro.done(0); say("準備できませんでした：" + e.message); });
 
   const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
   const realFetch = window.fetch.bind(window);
