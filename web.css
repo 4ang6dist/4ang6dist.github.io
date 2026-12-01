@@ -70,3 +70,55 @@ body.web #drop .lead { font-size: 18px; }
 body.web .intro .hd { font-size: 16px; }
 body.web .intro ul { font-size: 15px; }
 body.web #drop .note { font-size: 14px; color: var(--sub); line-height: 1.8; }
+
+/* ---- スタート画面（Web 版・判定前）：準備の演出と地続きの空の世界にする（2026-12-01） ---- */
+body.web:not(.has-result) {
+  --sky-top: #b9d3f2; --sky-mid: #dde9f8; --sky-low: #eef3fb; --sky-end: #fbf6ef;
+  --ink: #3d4b63; --ink-sub: #6a7891; --card: rgba(255,255,255,.55); --card-line: rgba(255,255,255,.85);
+  min-height: 100vh;
+  background: radial-gradient(120% 70% at 50% 108%, #fff7ea 0%, rgba(255,247,234,0) 60%),
+              linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 34%, var(--sky-low) 68%, var(--sky-end) 100%) fixed;
+}
+@media (prefers-color-scheme: dark) {
+  body.web:not(.has-result) { --sky-top: #0f1a2e; --sky-mid: #1a2740; --sky-low: #22304a; --sky-end: #2c2a36;
+    --ink: #e3e8f2; --ink-sub: #a8b3c7; --card: rgba(30,38,56,.55); --card-line: rgba(255,255,255,.12); }
+  body.web:not(.has-result)::before { opacity: .18; }
+}
+/* うっすら残る雲（ごくゆっくり流れる） */
+body.web:not(.has-result)::before { content: ""; position: fixed; inset: -10vh -20vw; z-index: 0; pointer-events: none; opacity: .75;
+  background:
+    radial-gradient(22vw 9vh at 18% 14%, #fff 0%, rgba(255,255,255,0) 70%),
+    radial-gradient(28vw 11vh at 72% 22%, #fff 0%, rgba(255,255,255,0) 70%),
+    radial-gradient(30vw 12vh at 30% 78%, #fff 0%, rgba(255,255,255,0) 70%),
+    radial-gradient(24vw 10vh at 84% 70%, #fff 0%, rgba(255,255,255,0) 70%),
+    radial-gradient(18vw 8vh at 55% 48%, rgba(255,255,255,.7) 0%, rgba(255,255,255,0) 70%);
+  filter: blur(18px); animation: ws-drift 90s ease-in-out infinite alternate; }
+@keyframes ws-drift { from { transform: translateX(-4vw); } to { transform: translateX(4vw); } }
+@media (prefers-reduced-motion: reduce) { body.web:not(.has-result)::before { animation: none; } }
+body.web:not(.has-result) main { position: relative; z-index: 1; padding-top: 6vh; }
+/* すりガラスのカード（点線の枠はやめる） */
+body.web:not(.has-result) #drop { border: 1px solid var(--card-line); border-radius: 28px; background: var(--card);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2); backdrop-filter: blur(18px) saturate(1.2);
+  box-shadow: 0 10px 40px rgba(61,75,99,.12), inset 0 1px 0 rgba(255,255,255,.6); padding: 56px 32px 44px;
+  animation: ws-appear .9s ease-out both; }
+@keyframes ws-appear { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { body.web:not(.has-result) #drop { animation: none; } }
+body.web:not(.has-result) #drop.over { border-color: #f3b4c4; box-shadow: 0 0 0 4px rgba(243,180,196,.35), 0 10px 40px rgba(61,75,99,.16); background: var(--card); }
+body.web:not(.has-result) #drop .title { color: var(--ink); font-size: clamp(24px, 3.4vw, 32px); letter-spacing: .08em;
+  text-shadow: 0 2px 18px rgba(255,255,255,.7); margin-bottom: 26px; }
+/* 光るボタン（演出の棒グラフと同じ色合い） */
+body.web:not(.has-result) #drop .actions #pick-folder { border: 0; border-radius: 18px; padding: 20px 52px; color: #fff;
+  background: linear-gradient(120deg, #6f9fe6 0%, #8fb6ec 40%, #e7a3b9 78%, #f2c38a 100%); background-size: 160% 100%;
+  box-shadow: 0 8px 28px rgba(111,159,230,.45), inset 0 1px 0 rgba(255,255,255,.35);
+  transition: transform .25s ease, box-shadow .25s ease, background-position .6s ease; }
+body.web:not(.has-result) #drop .actions #pick-folder:hover { transform: translateY(-2px); background-position: 100% 0;
+  box-shadow: 0 12px 34px rgba(231,163,185,.5), inset 0 1px 0 rgba(255,255,255,.35); }
+body.web:not(.has-result) #drop .actions #pick-folder .t1 { letter-spacing: .04em; }
+html.web-preparing body.web #drop .actions #pick-folder { background: #b9bec7; box-shadow: none; transform: none; }   /* 準備中は灰色のまま */
+/* 文字の色を空に合わせる */
+body.web:not(.has-result) #drop .lead { color: var(--ink-sub); }
+body.web:not(.has-result) #drop .lead b { color: var(--ink); }
+body.web:not(.has-result) #drop .intro .hd { color: var(--ink); border-color: rgba(61,75,99,.15); }
+body.web:not(.has-result) #drop .intro li, body.web:not(.has-result) #drop .note { color: var(--ink-sub); }
+body.web:not(.has-result) #drop .intro li b { color: var(--ink); }
+body.web:not(.has-result) .web-legal a, body.web:not(.has-result) #drop .readme-foot a { color: var(--ink-sub); }
