@@ -167,6 +167,8 @@ CONFIRM_KEEP_FACE = os.environ.get("PJ_KEEP_FACE", "1") == "1"   # 主役の枠�
 WEAK_MAX_CONF = 0.35    # v2：人物の確信度がこれ未満で
 WEAK_MP_CONF = 0.4       # v2：確信度がこれ未満で MediaPipe でも骨格が取れなければ誤検出とみなす
 WEAK_MAX_KP = 5          #     はっきり見える骨格の点がこれ未満なら誤検出とみなす（本物の人物 2,063 枚中 2 枚だけ該当）
+WEAK_SWITCH = os.environ.get("PJ_WEAK_SWITCH", "1") == "1"   # 主役が誤検出らしい時、ほかの確かな人物を主役にする（2026-12-12）
+WEAK_SWITCH_MIN_KP = 6   # その人の、はっきり見える骨格の点の数の下限（0046 は 7、誤った寝転んだ顔の大写しは 4）
 RETRY_IMGSZ = 960      # v2：人物が見つからない時に、この解像度で探し直す
 RETRY_MIN_CONF = 0.6     # 探し直しで人物とみなす確信度
 RETRY_MIN_KP = 10        # 同・はっきり見えている骨格の点（17点中）の数
@@ -1326,6 +1328,18 @@ def _analyze_upright(model: YOLO, img: np.ndarray, imgsz: int):
         main = prefer_sharp_person(result, main, img)
     if main is not None and not mp_found and weak_detection(result, main, img):
         main = None   # v2：確信度が低く骨格の点もほとんど無い検出（地面の模様など）は人物とみなさない
+        if WEAK_SWITCH:
+            # 主役が誤検出らしくても、ほかに確かな人物が見つかっていれば、その中でいちばん大きい人を主役にする
+            # （2026-12-12 ガラス越しの全身を確信度 0.33 の大きな枠で拾い、上半身の確かな枠 0.76 を使わずに「人物なし」になった 2026-11-23_0046）
+            bx = result.boxes.xyxy.cpu().numpy()
+            kk = result.keypoints.data.cpu().numpy()
+            ar = (bx[:, 2] - bx[:, 0]) * (bx[:, 3] - bx[:, 1])
+            for j in sorted(range(len(bx)), key=lambda j: -ar[j]):
+                # 切り替え先は、はっきり見える骨格の点が WEAK_SWITCH_MIN_KP 以上ある人だけ
+                # （寝転んだ顔の大写しの写真は、確信度 0.70 でも点が 4 つで、切り替えると誤った）
+                if int((kk[j, :, 2] > 0.5).sum()) >= WEAK_SWITCH_MIN_KP and not weak_detection(result, (bx[j], kk[j]), img):
+                    main = (bx[j], kk[j])
+                    break
     disp_kp = None   # 表示用の骨格（回して取り直した時）
     if ROT_POSE and main is not None and not mp_found:
         k = main[1]
@@ -1702,7 +1716,7 @@ def save_json(path: Path, data):
     raise PermissionError(f"{path.name} に書き込めません（他のアプリで開かれていませんか）")
 
 
-ANALYZER_VERSION = "2026-12-02b"   # 判定ルールを変えたら更新（前回結果の使い回しを無効にする）
+ANALYZER_VERSION = "2026-12-12a"   # 判定ルールを変えたら更新（前回結果の使い回しを無効にする）
 POSE_MODEL = os.environ.get("PJ_POSE_MODEL", "yolo11s-pose.pt")   # 人物・骨格の検出モデル（engine に置く。2026-10-17 に yolov8n → yolo11s：付け直した答えで距離 1324 → 1397 枚）
 for _k in ("PJ_ANKLE_IN", "PJ_ANKLE_OUT", "PJ_CHEST_BELOW"):   # 試しに数字を変えて測った時は、使い回さないよう版に付ける
     if os.environ.get(_k):
