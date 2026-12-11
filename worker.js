@@ -19,13 +19,17 @@ async function init(files, sab, p) {
   ctrl = new Int32Array(sab, 0, 4);
   buf = new Uint8Array(sab);
   port = p;
-  py = await loadPyodide();
+  const T = performance.now(), tm = {};
+  // 判定の決まりのファイルは、Python の立ち上げを待たずに、全部いっぺんに取りに行く（2026-12-12 起動を速く）。
+  // 判定の決まりは毎回新しいか確かめる（直した決まりがすぐ使われるように。変わっていなければ取っておいたものを使う）
+  const got = Promise.all(files.map(async ([name, url]) => [name, new Uint8Array(await (await fetch(url, { cache: "no-cache" })).arrayBuffer())]));
+  py = await loadPyodide({ packages: ["numpy", "opencv-python", "pillow"] });   // 部品も立ち上げと一緒に頼む（別々に頼むより約 0.3 秒速い。2026-12-12）
+  tm.pyodide = performance.now() - T;
   postMessage({ step: 1 });   // 準備の進み具合（画面の棒グラフ用）
-  await py.loadPackage(["numpy", "opencv-python", "pillow"]);
+  tm.packages = performance.now() - T;
   postMessage({ step: 2 });
   const dir = "/home/pyodide/engine/";
-  for (const [name, url] of files) {
-    const b = new Uint8Array(await (await fetch(url, { cache: "no-cache" })).arrayBuffer());   // 判定の決まりは毎回新しいか確かめる（直した決まりがすぐ使われるように。変わっていなければ取っておいたものを使う）
+  for (const [name, b] of await got) {
     const p = dir + name;
     py.FS.mkdirTree(p.slice(0, p.lastIndexOf("/")));
     py.FS.writeFile(p, b);
@@ -34,7 +38,10 @@ async function init(files, sab, p) {
   // MediaPipe のモデルは画面側で読むので、ここは場所だけ（portrait_classifier が中身を読もうとするため空のファイル）
   py.FS.mkdirTree(dir + "models");
   for (const n of ["pose_landmarker_heavy.task", "selfie_multiclass_256x256.tflite", "face_landmarker.task"]) py.FS.writeFile(dir + "models/" + n, new Uint8Array(0));
+  tm.files = performance.now() - T;
   py.runPython(`import sys, os; sys.path.insert(0, "${dir}"); os.chdir("${dir}"); import webjudge`);
+  tm.imported = performance.now() - T;
+  self.__tm = tm;
 }
 
 onmessage = async e => {
@@ -42,7 +49,7 @@ onmessage = async e => {
   try {
     if (m.init) {
       try { await init(m.init, m.sab, m.port); } catch (err) { postMessage({ fatal: String(err) }); return; }
-      postMessage({ ready: true });
+      postMessage({ ready: true, tm: self.__tm });
     }
     if (m.judge) {
       const t = performance.now();

@@ -55,7 +55,8 @@ const addStat = (k, ms) => { const s = stats[k] ||= { n: 0, ms: 0 }; s.n++; s.ms
 
 // ---- 1 組（判定の作業場所＋AI モデルの作業場所）
 const LANE_STEPS = 5;   // 1 組の準備の段階の数（判定の作業場所 4：Python・部品・決まり・できあがり、AI モデルの作業場所 1）
-function startLane(bytes, threads, onStep = () => {}, ep = "wasm") {
+function startLane(bytes, threads, onStep = () => {}, ep = "wasm") {   // bytes：モデルのファイル（読み終わるのを待つ約束でもよい）
+  const T0 = performance.now();
   const sab = new SharedArrayBuffer(16 + (48 << 20));
   const ch = new MessageChannel();
   const lane = { busy: false, waiting: new Map(), ep };
@@ -64,19 +65,21 @@ function startLane(bytes, threads, onStep = () => {}, ep = "wasm") {
   lane.py = py; lane.model = model;
   const mReady = new Promise((ok, ng) => {
     model.onerror = e => ng(new Error(e.message || "AI モデルの作業場所を始められません"));
-    model.onmessage = e => { const m = e.data; if (m.ready) { onStep(); ok(); } else if (m.fatal) ng(new Error(m.fatal)); else if (m.stat) addStat(m.stat.kind, m.stat.ms); };
+    model.onmessage = e => { const m = e.data; if (m.ready) { stats.model_ready = performance.now() - T0; onStep(); ok(); } else if (m.fatal) ng(new Error(m.fatal)); else if (m.stat) addStat(m.stat.kind, m.stat.ms); };
   });
   const pReady = new Promise((ok, ng) => {
     py.onerror = e => ng(new Error(e.message || "判定の作業場所を始められません"));
     py.onmessage = e => {
       const m = e.data;
       if (m.step) { onStep(); return; }
-      if (m.ready) { onStep(); ok(); return; }
+      if (m.ready) { if (m.tm) stats.py_ready = m.tm; onStep(); ok(); return; }
       if (m.fatal) { ng(new Error(m.fatal)); return; }
       if (m.id && lane.waiting.has(m.id)) { lane.waiting.get(m.id)(m); lane.waiting.delete(m.id); }
     };
   });
-  model.postMessage({ init: { sab, port: ch.port2, bytes, ep, threads } }, [ch.port2]);
+  // 判定の作業場所（Python）は、モデルのファイルを読み終わるのを待たずに立ち上げ始める（2026-12-12 起動を速く）
+  Promise.resolve(bytes).then(b => model.postMessage({ init: { sab, port: ch.port2, bytes: b, ep, threads } }, [ch.port2]),
+    e => { try { model.terminate(); } catch {} model.onerror && model.onerror({ message: String(e && e.message || e) }); });
   py.postMessage({ init: PY, sab, port: ch.port1 }, [ch.port1]);
   // 準備に時間がかかりすぎたら、その組はあきらめる（作業場所が落ちると知らせが来ないため。2026-11-28 判定が始まらないことがあった）
   lane.ready = Promise.race([Promise.all([mReady, pReady]),
@@ -104,18 +107,20 @@ export async function prepare(onProgress = () => {}) {
   const keys = Object.keys(MODELS), bytes = {};
   let got = 0, total = 0;
   const seen = {};
-  const show = () => onProgress("判定の準備中", total ? 0.5 * Math.min(1, got / total) : 0);
-  await Promise.all(keys.map(k => modelBytes(k, (n, t) => { if (!seen[k]) { seen[k] = 1; total += t; } got += n; show(); }).then(b => bytes[k] = b)));
-  onProgress("判定の準備中", 0.5);
+  // 進み具合：モデルのファイルの読み込みで半分、作業場所の立ち上げで残り半分（2 つは同時に進む）
+  let steps = 0, dl = 0;
+  const show = () => onProgress("判定の準備中", 0.5 * dl + 0.5 * Math.min(1, steps / LANE_STEPS));
+  const step = () => { steps++; show(); };
   const threads = +Q.get("threads") || Math.max(1, Math.min(4, Math.floor((navigator.hardwareConcurrency || 4) / lanes / 2)));
-  laneArgs = [bytes, threads];
-  let steps = 0;
-  const step = () => onProgress("判定の準備中", 0.5 + 0.5 * Math.min(1, ++steps / LANE_STEPS));
+  const bytesP = Promise.all(keys.map(k => modelBytes(k, (n, t) => { if (!seen[k]) { seen[k] = 1; total += t; } got += n; dl = total ? Math.min(1, got / total) : 0; show(); })
+    .then(b => bytes[k] = b))).then(() => { dl = 1; show(); stats.bytes_ready = performance.now() - T0; return bytes; });
+  const T0 = performance.now();
   // ページを開いた時は、GPU を使わない組を 1 つだけ用意する（2026-12-02）。
   // GPU を使う組を立ち上げると、組が 1 つでも、同じ Chrome で見ている動画（TVer など）が固まる・エラーになった。
   // GPU は判定している間だけ使う（grow で GPU の組を立ち上げ、判定が終わってしばらくしたら片付ける＝idle）
-  const first = startLane(bytes, threads, step, "wasm");
-  try { await first.ready; } catch (e) { stopLane(first); throw e; }
+  const first = startLane(bytesP, threads, step, "wasm");
+  try { await Promise.all([first.ready, bytesP]); } catch (e) { stopLane(first); throw e; }
+  laneArgs = [bytes, threads];
   pool = [first];
   device = "CPU（WebAssembly）";
 }
