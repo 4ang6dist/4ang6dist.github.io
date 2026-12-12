@@ -145,6 +145,8 @@ LYING_FLAT_BOX = 0.5
 # 肩が写っていない顔の大写し（体の傾きを測れない）で、顔が大きく横倒しなら寝ている人とし、頭のてっぺんの側を向きにする（2026-11-28 0161）
 LYING_FACE_CLOSE = os.environ.get("PJ_LYING_FACE_CLOSE", "1") == "1"
 LYING_CLOSE_DEG = 75.0   # 顔の傾きがこれ以上（地面に寝た0161 は 81°。机に伏せた 0245 は 70°、首をかしげた 0232 は 62°）
+# 肩が片方しか見えない時も、顔の大写しとして頭頂の側で向きを決める（2026-12-12 寝転んだ顔 2026-11-23_0162 は片方の肩を 0.53 で拾い「左」になった）
+LYING_CLOSE_ONE_SH = os.environ.get("PJ_LYING_CLOSE_ONE_SH", "1") == "1"
 # 写真を回して距離を測る時も、回さない写真で決めた「寝ている人」「大きな顔で後から直した」の印を引き継ぐ（学習した判定で向きを上書きしないように。2026-11-28 0161・0297）
 KEEP_FLAGS_ROT = os.environ.get("PJ_KEEP_FLAGS_ROT", "1") == "1"
 ROLL_CLAV_BELOW = 0.4    # 傾いた顔：肩より先（体の向きに沿って）が顔縦幅のこの倍未満なら顎上
@@ -1414,7 +1416,8 @@ def _analyze_upright(model: YOLO, img: np.ndarray, imgsz: int):
                                        and (box[3] - box[1]) < LYING_FLAT_BOX * (box[2] - box[0]) and face_sideways(kp, tl))):
                 orientation = "右" if tl > 0 else "左"
                 lying = True
-            elif (LYING_FACE_CLOSE and tl is None and max(kp[L_SH, 2], kp[R_SH, 2]) < KP_CONF
+            elif (LYING_FACE_CLOSE and tl is None
+                  and (min(kp[L_SH, 2], kp[R_SH, 2]) if LYING_CLOSE_ONE_SH else max(kp[L_SH, 2], kp[R_SH, 2])) < KP_CONF
                   and min(kp[NOSE, 2], kp[L_EYE, 2], kp[R_EYE, 2]) >= KP_CONF):
                 # 肩が写っていない顔の大写し：鼻 → 両目の中心（＝頭頂の向き）が大きく横倒しなら寝ている
                 up = (kp[L_EYE, :2] + kp[R_EYE, :2]) / 2 - kp[NOSE, :2]
