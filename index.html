@@ -204,7 +204,7 @@ body.pinned.has-result.scrolled .panel.top.mini .mini-btn { top: 50%; bottom: au
 .blk-btns .brow { justify-content: flex-start; }
 .blk-btns .brow > .label { min-width: 0; }
 .panel.top .blk-btns.selbar { margin-top: 0; padding-top: 0; border-top: 0; flex-wrap: nowrap; flex-direction: column; align-items: stretch; }
-.panel.top .blk-btns #open-other, .panel.top .blk-btns #readme-btn { margin-left: 0; }
+.panel.top .blk-btns #open-other, .panel.top .blk-btns #orient-btn, .panel.top .blk-btns #readme-btn { margin-left: 0; }
 .blk-btns [hidden] { display: none !important; }
 .blk-btns .brow > .label { white-space: nowrap; }
 .panel.top .blk-btns:not(.drop) .brow:has(#learnsw) > .label, .panel.top .blk-btns:not(.drop) .optrow > .label { width: 5.5em; }   /* 学習モード・GPU・判定モードのスイッチとボタンの左端をそろえる */
@@ -342,7 +342,9 @@ body.learnmode .learnbar { display: inline-flex; }
   border-top: 1px solid var(--line); }
 .selbar .btn { padding: 4px 12px; font-size: 13px; }
 .selbar #open-other { margin-left: 12px; }
-.selbar #readme-btn { margin-left: auto; display: inline-block; color: inherit; text-decoration: none; line-height: normal; }   /* 説明書と CSV は右端 */
+.selbar #orient-btn, .selbar #readme-btn { display: inline-block; color: inherit; text-decoration: none; line-height: normal; }
+.selbar #orient-btn { margin-left: auto; }   /* 向きの図解・説明書と CSV は右端 */
+.selbar #readme-btn { margin-left: 6px; }
 .card .ph { display: block; position: relative; width: 100%; height: 210px; background: var(--bg); border: 0; padding: 0; }
 /* 6分割線（写真の縦・横をそれぞれ6等分） */
 svg.g6 { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: none; }
@@ -483,7 +485,7 @@ body.learnmode #lightbox .lb-learn:not(:empty) { display: grid; grid-template-co
     <ul class="note wnote"><li>JPEG・PNG に対応（長辺 800px 以上がおすすめ。RAW・HEIC は判定できません）</li>
       <li>写真はこのブラウザの中だけで判定し、どこにも送りません</li>
       <li>元の写真を書き換えたり、消したりすることはありません</li></ul>
-    <p class="readme-foot"><a class="readme" href="README.html" target="_blank" rel="noopener" title="使い方・判定基準・リファレンス（別のタブで開く）">Readme</a>
+    <p class="readme-foot"><a class="readme" href="README.html" target="_blank" rel="noopener" title="使い方・判定基準・リファレンス（別のタブで開く）">Readme</a><a class="readme" href="orientation.html" target="_blank" rel="noopener" title="前・後・左・右をどう決めているかの図解（別のタブで開く）">向きの決め方（図解）</a>
       <span class="pill learn">読み込み中…</span></p>
     <div class="start-models" id="start-models" title="判定に使っているモデル・ツール"></div>
     <p class="web-legal"><a href="terms.html" target="_blank" rel="noopener">利用規約</a><a href="privacy.html" target="_blank" rel="noopener">プライバシーポリシー</a><a href="licenses.html" target="_blank" rel="noopener">ライセンス</a></p>
@@ -524,7 +526,7 @@ body.learnmode #lightbox .lb-learn:not(:empty) { display: grid; grid-template-co
           <option value="name:1">名前 A→Z</option><option value="name:-1">名前 Z→A</option></select></div>
       </div>
       <div class="blk blk-btns selbar">
-        <div class="brow"><button class="btn" id="open-other" title="写真やフォルダを画面にドロップしても判定できます">別の写真を判定する</button><a class="btn" id="readme-btn" href="README.html" target="_blank" rel="noopener" title="使い方・判定基準・リファレンス（別のタブで開く）">Readme</a></div>
+        <div class="brow"><button class="btn" id="open-other" title="写真やフォルダを画面にドロップしても判定できます">別の写真を判定する</button><a class="btn" id="orient-btn" href="orientation.html" target="_blank" rel="noopener" title="前・後・左・右をどう決めているかの図解（別のタブで開く）">向きの図解</a><a class="btn" id="readme-btn" href="README.html" target="_blank" rel="noopener" title="使い方・判定基準・リファレンス（別のタブで開く）">Readme</a></div>
         <div class="brow"><button class="btn" id="csv" disabled title="判定結果を CSV で保存">判定結果CSV保存</button><button class="btn" id="pdf" disabled title="写真 1 枚につき 1 ページの判定シート。表示している写真すべて">判定結果PDF保存</button></div>
         <div class="brow optrow"><span class="label" title="人物・骨格とアクションの判定を、GPU と CPU のどちらで計算するか（判定の結果は同じで、速さだけが変わります）">GPU</span><span class="optseg devseg" data-for="devsel2" role="group" aria-label="GPU"><button data-v="auto" title="GPU と CPU の速いほうを使う">自動</button><button data-v="gpu" title="GPU で計算する">GPU</button><button data-v="cpu" title="CPU だけで計算する">CPU</button></span><select class="sel" id="devsel2" hidden style="display:none" title="人物・骨格とアクションの判定を、GPU と CPU のどちらで計算するか（判定の結果は同じで、速さだけが変わります）"><option value="auto">自動</option><option value="gpu">GPU を使う</option><option value="cpu">CPU だけ</option></select></div>
         <div class="brow optrow"><span class="label" title="フルバージョンにすると、簡易版で判定した写真に目線から下の判定を足す">判定モード</span><span class="optseg" id="modeseg2" role="group" aria-label="判定モード"><button data-m="lite" title="距離と向きだけを判定する（目線・アクション・表情・雰囲気などは出さない。約 1.7 倍速い）。距離・向きの結果はフルバージョンと同じ">簡易版</button><button data-m="full" title="距離・向きに加えて、目線・アクション・表情・雰囲気・陽陰まで判定する">フルバージョン</button></span></div>

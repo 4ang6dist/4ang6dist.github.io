@@ -913,6 +913,7 @@ def estimate_face_height(kp: np.ndarray, box: np.ndarray) -> float:
 
 
 # ---------------------------------------------------------------- 向き判定
+# 向きの決め方を変えたら、図解（orientation_doc.html）の文と図も直す（数値は orientation_doc.py が自動で入れる）
 def classify_orientation(kp: np.ndarray, face_h: float) -> str:
     c = kp[:, 2]
     face_conf = max(c[NOSE], c[L_EYE], c[R_EYE])

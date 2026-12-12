@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<!-- 向きの決め方の図解（2026-12-12）。二重の波かっこで囲んだ名前の所は orientation_doc.py が判定の決まり（portrait_classifier.py）の設定値で埋める。
+     向きの決め方（classify_orientation・orientation_by_angles・寝ている人など）を変えたら、このページの文と図も直す -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>向きの判定のしくみ</title>
+<meta name="claude:search" content="ポートレート写真の向き（前・後・左・右）を、判定ツールがどう決めているかを1枚にまとめた図解。顔と体の点のイラストで、鼻のずれ、肩の並び、3次元の角度、振り返り、寝ている人の扱いを順に示す。暗い画面に水色の点と橙の鼻で描いたインフォグラフィック。">
+<style>
+:root{color-scheme:dark;--bg:#1d1e21;--pan:#26282c;--line:#3a3d42;--ink:#eceef0;--sub:#a9aeb5;--cy:#35b8f0;--or:#f6a531;--rd:#ef6a5e;--sk:#e9c9ad;--hair:#5b4636;--body:#4a5568}
+:root[data-theme=light]{color-scheme:dark}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Noto Sans JP","Yu Gothic UI","Hiragino Sans",Meiryo,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.in{max-width:1180px;margin:0 auto}
+h1{font-size:clamp(30px,4.6vw,48px);line-height:1.15;font-weight:900;margin:0 0 12px}
+h2{font-size:clamp(22px,2.6vw,30px);line-height:1.25;margin:0 0 6px;font-weight:900}
+p{margin:0 0 8px}
+.lead{color:var(--sub);max-width:60em;margin-bottom:22px}
+.lead b{color:var(--ink)}
+.hero{background:#17181a;border-bottom:1px solid var(--line)}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.fig{background:var(--pan);border-radius:14px;padding:12px 12px 14px;text-align:center}
+.fig svg{width:100%;height:auto;display:block}
+.chip{display:inline-block;font-weight:900;font-size:22px;padding:2px 16px;border-radius:999px;background:var(--cy);color:#0d1a22;margin-top:4px}
+.chip.o{background:var(--or);color:#241500}.chip.r{background:var(--rd);color:#250805}
+.fig small{display:block;color:var(--sub);font-size:14px;line-height:1.5;margin-top:6px}
+.note{margin-top:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;color:var(--sub)}
+.note b{color:var(--or)}
+.flow{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:16px}
+.st{background:var(--pan);border-radius:12px;padding:12px;position:relative}
+.st .n{font-weight:900;color:var(--cy);font-size:14px}
+.st .t{font-weight:700;line-height:1.35;margin:2px 0 4px}
+.st .d{color:var(--sub);font-size:14px;line-height:1.5}
+.st:not(:last-child)::after{content:"";position:absolute;right:-8px;top:50%;border:6px solid transparent;border-left-color:var(--sub);transform:translate(50%,-50%)}
+.rules{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:16px}
+.rule{background:var(--pan);border-radius:14px;padding:14px;display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px;align-items:center}
+.rule svg{width:110px;height:auto}
+.rule .k{font-size:13px;color:var(--cy);font-weight:700}
+.rule .t{font-weight:700;line-height:1.4}
+.rule .d{color:var(--sub);font-size:14px;line-height:1.5;margin-top:4px}
+.ans{font-weight:900;color:var(--or)}
+.scale{background:var(--pan);border-radius:14px;padding:16px;margin-top:14px}
+.bar{position:relative;height:46px;border-radius:8px;overflow:hidden;display:flex;font-weight:900}
+.bar div{display:flex;align-items:center;justify-content:center}
+.ticks{position:relative;height:22px;font-size:13px;color:var(--sub)}
+.ticks span{position:absolute;transform:translateX(-50%)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px}
+.card{background:var(--pan);border-radius:14px;padding:16px}
+.card h3{margin:0 0 6px;font-size:19px}
+.card svg{width:100%;height:auto;display:block;margin:6px 0}
+.ex{display:grid;gap:8px;margin-top:10px}
+.exr{display:grid;grid-template-columns:9.5em minmax(0,1fr) 3em;gap:10px;align-items:center;font-size:14px}
+.trk{position:relative;height:16px;background:#1b1c1f;border-radius:8px}
+.trk i{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--sub)}
+.trk b{position:absolute;top:2px;width:12px;height:12px;border-radius:50%;background:var(--or);transform:translateX(-50%)}
+.formula{font-size:clamp(17px,2vw,21px);font-weight:700;background:#17181a;border-radius:10px;padding:10px 14px;margin:8px 0;line-height:1.6}
+.formula em{font-style:normal;color:var(--cy)}
+.foot{color:var(--sub);font-size:14px;border-top:1px solid var(--line)}
+@media(max-width:900px){.flow{grid-template-columns:repeat(3,minmax(0,1fr))}.st:nth-child(3)::after{display:none}.rules{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}.flow{grid-template-columns:minmax(0,1fr)}.st::after{display:none}.rules,.two{grid-template-columns:minmax(0,1fr)}.exr{grid-template-columns:7.5em minmax(0,1fr) 2.6em}}
+</style>
+</head>
+<body>
+
+<section class="band hero"><div class="in">
+  <h1>向きは「写真で見て」顔と体がどちらを向いているかで決める</h1>
+  <p class="lead">判定ツールは、人物の<b>顔の点（目・鼻・耳）</b>と<b>体の点（肩・腰など）</b>の並び方から、向きを<b>前・右・左・後</b>の 4 つに分けます。いちばん効く手がかりは<b>鼻のずれ</b>です。</p>
+  <div class="figs" id="figs"></div>
+  <div class="note">● 水色＝ツールが見つける目・耳・肩の点　● <b>橙＝鼻</b>　左・右は写真を見る人から見た左右です（写っている本人の左右ではありません）。</div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>決め方の流れ：6 段階で、前の結果を順に直していく</h2>
+  <div class="flow" id="flow"></div>
+</div></section>
+
+<section class="band" style="background:#17181a"><div class="in">
+  <h2>段階 1　顔と体の点で決める（上から順に、最初に当てはまったもの）</h2>
+  <p class="lead" style="margin-bottom:0">点は人物検出のモデル（YOLO）が見つけた 17 か所です。「はっきり見える」は、点の確からしさが基準以上のときです。</p>
+  <div class="rules" id="rules"></div>
+  <div class="scale">
+    <p style="font-weight:700;margin-bottom:8px">③ 鼻のずれのものさし：両目の間隔を 1 として、鼻が両目の真ん中からどれだけ横にずれているか</p>
+    <div class="bar">
+      <div style="width:33%;background:var(--or);color:#241500">左</div>
+      <div style="width:34%;background:var(--cy);color:#0d1a22">前</div>
+      <div style="width:33%;background:var(--or);color:#241500">右</div>
+    </div>
+    <div class="ticks"><span style="left:33%">−0.17</span><span style="left:50%">0（真ん中）</span><span style="left:67%">＋0.17</span></div>
+    <p style="color:var(--sub);font-size:14px;margin:6px 0 0">ずれは両目を結ぶ線の向きに沿って測ります。そのため、首をかしげただけでは横向きになりません。</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>段階 2　体と頭の 3 次元の回転で直す</h2>
+  <p class="lead" style="margin-bottom:0">平面の点だけでは「体だけ斜め」を見分けられません。そこで、別のモデル（MediaPipe Pose）で体と頭の回転角を測り、段階 1 の前・左・右を直します（「後」は直しません）。</p>
+  <div class="two">
+    <div class="card">
+      <h3>体と頭の回転を足し合わせる</h3>
+      <svg viewBox="0 0 420 150" aria-label="上から見た体と頭の回転">
+        <g transform="translate(110 78)">
+          <ellipse rx="70" ry="24" fill="var(--body)"/>
+          <line x1="0" y1="0" x2="0" y2="-62" stroke="var(--sub)" stroke-dasharray="4 4"/>
+          <g transform="rotate(30)"><line x1="0" y1="0" x2="0" y2="-62" stroke="var(--cy)" stroke-width="3"/><polygon points="-6,-58 6,-58 0,-70" fill="var(--cy)"/></g>
+          <circle r="20" fill="var(--hair)" transform="rotate(50)"/>
+          <g transform="rotate(50)"><circle cx="0" cy="-20" r="5" fill="var(--or)"/></g>
+          <text x="0" y="62" text-anchor="middle" fill="var(--sub)" font-size="14">上から見た図（カメラは上）</text>
+          <text x="28" y="-58" fill="var(--cy)" font-size="14">体 30°</text>
+          <text x="22" y="-22" fill="var(--or)" font-size="14">頭 20°</text>
+        </g>
+        <g transform="translate(250 30)" font-size="15" fill="var(--ink)">
+          <text y="0">体が 150° を超えて回る → <tspan fill="var(--rd)" font-weight="900">後</tspan></text>
+          <text y="30">合計が ＋1 以上 → <tspan fill="var(--or)" font-weight="900">右</tspan></text>
+          <text y="56">合計が −1 以下 → <tspan fill="var(--or)" font-weight="900">左</tspan></text>
+          <text y="82">その間 → <tspan fill="var(--cy)" font-weight="900">前</tspan></text>
+        </g>
+      </svg>
+      <div class="formula">合計 ＝ <em>体の回転 ÷ 60°</em> ＋ <em>頭の回転 ÷ 40°</em></div>
+      <p style="color:var(--sub);font-size:14px">頭の回転は、体より小さい角度で効くようにしています（40° で 1）。</p>
+    </div>
+    <div class="card">
+      <h3>計算の例</h3>
+      <div class="ex" id="ex"></div>
+      <p style="color:var(--sub);font-size:14px;margin-top:12px">例外：体がほぼ正面（±20° 以内）でも、<b style="color:var(--ink)">顔が 20° 以上横を向いていれば、その側</b>にします。ただし、頭が 0.35 マス未満の小さく写った人では、顔の角度が当てにならないので前に戻します。肩がほとんど写っていない大写しでは、段階 1 の左右を反対にしません。</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" style="background:#17181a"><div class="in">
+  <h2>段階 3・4　「後」の見直しと、寝ている人</h2>
+  <div class="two">
+    <div class="card">
+      <h3>振り返り：後ろ姿でも顔がこちらを向いていれば直す</h3>
+      <svg viewBox="0 0 420 170" aria-label="顔の幅の中での鼻先の位置">
+        <g transform="translate(70 85)">
+          <ellipse rx="46" ry="56" fill="var(--sk)"/>
+          <path d="M-46 -8 C-50 -70 50 -70 46 -8 C30 -40 -30 -40 -46 -8Z" fill="var(--hair)"/>
+          <circle cx="24" cy="2" r="4" fill="var(--cy)"/><circle cx="-6" cy="2" r="4" fill="var(--cy)"/>
+          <circle cx="30" cy="20" r="5" fill="var(--or)"/>
+          <line x1="-46" y1="66" x2="46" y2="66" stroke="var(--sub)"/>
+        </g>
+        <g transform="translate(150 0)" font-size="14" fill="var(--ink)">
+          <rect x="0" y="40" width="250" height="34" rx="6" fill="#1b1c1f"/>
+          <rect x="0" y="40" width="75" height="34" rx="6" fill="var(--or)"/>
+          <rect x="175" y="40" width="75" height="34" rx="6" fill="var(--or)"/>
+          <rect x="75" y="40" width="100" height="34" fill="var(--cy)"/>
+          <text x="37" y="62" text-anchor="middle" fill="#241500" font-weight="900">左</text>
+          <text x="125" y="62" text-anchor="middle" fill="#0d1a22" font-weight="900">前</text>
+          <text x="212" y="62" text-anchor="middle" fill="#241500" font-weight="900">右</text>
+          <text x="75" y="92" text-anchor="middle" fill="var(--sub)">0.3</text>
+          <text x="175" y="92" text-anchor="middle" fill="var(--sub)">0.7</text>
+          <text x="0" y="24" fill="var(--sub)">顔の左端 0 ～ 右端 1 のどこに鼻先があるか</text>
+          <text x="0" y="122" fill="var(--sub)">顔の点のモデルで、顔の幅が 80 画素以上の</text>
+          <text x="0" y="142" fill="var(--sub)">はっきりした顔が見つかったときだけ使う</text>
+        </g>
+      </svg>
+      <p style="color:var(--sub);font-size:14px">写真の長辺の 20% 以上ある大きな顔が見つかったのに「後」になったときも、段階 2 の角度で決め直します（仰向けの顔などの読み違いを直すため）。</p>
+    </div>
+    <div class="card">
+      <h3>寝ている人：画面で頭がある側を向きにする</h3>
+      <svg viewBox="0 0 420 170" aria-label="寝ている人は頭がある側">
+        <rect x="10" y="118" width="400" height="14" rx="7" fill="#33363b"/>
+        <path d="M40 100 C60 86 230 84 300 92 L300 118 L40 118Z" fill="var(--body)"/>
+        <ellipse cx="338" cy="96" rx="34" ry="28" fill="var(--sk)"/>
+        <path d="M352 70 C392 78 392 118 360 124 C372 104 372 86 352 70Z" fill="var(--hair)"/>
+        <circle cx="330" cy="84" r="4" fill="var(--cy)"/><circle cx="330" cy="108" r="4" fill="var(--cy)"/>
+        <circle cx="314" cy="96" r="5" fill="var(--or)"/>
+        <path d="M150 40 H360" stroke="var(--or)" stroke-width="3"/><polygon points="360,33 374,40 360,47" fill="var(--or)"/>
+        <text x="150" y="28" fill="var(--ink)" font-size="15">頭が右 → <tspan fill="var(--or)" font-weight="900">右</tspan></text>
+      </svg>
+      <p style="color:var(--sub);font-size:14px">体（肩→腰）が 60° 以上横倒しなら「寝ている人」です。寝ている人は 3 次元の角度が背中向きに読まれやすいので、頭の位置で決めます。肩が両方は見えない<b style="color:var(--ink)">顔の大写し</b>では、鼻→両目の真ん中（＝頭頂の向き）が 75° 以上横倒しなら、頭頂のある側にします。</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>段階 5・6　小さく写った人の見直しと、学習結果</h2>
+  <div class="two">
+    <div class="card"><h3>小さく写った人は「前」に戻す</h3><p style="color:var(--sub)">頭が 0.35 マス未満で、体が正面のまま顔の角度だけで左右にしていた人は、前に戻します。遠くの人の顔の角度は当てにならないためです。</p></div>
+    <div class="card"><h3>学習結果は、自信があるときだけ使う</h3><p style="color:var(--sub)">学習モードで付けた答えから作った判定器が、確率 0.625 以上で別の向きを出したときだけ置き換えます。寝ている人と、大きな顔で「後」から直した人は置き換えません。</p></div>
+  </div>
+</div></section>
+
+<section class="band foot"><div class="in">
+  <p>横倒しの写真を回して距離を測るときも、向きは回さないそのままの写真で決めます。頭が写っていない下半身のカットは「後」、顔も頭も写っていない写真は「顔なし」、人がいない写真は「人物なし」になります。数値は、いま使っている判定の決まり（版 2026-12-12a）の設定値をそのまま表示しています。</p>
+</div></section>
+
+<script>
+{
+const C = { cy:"var(--cy)", or:"var(--or)" };
+const K = {"BACK_FACE_CONF": 0.5, "FRONT_EYE_CONF": 0.7, "FRONT_YAW_TH": 0.17, "EAR_YAW_TH": 0.15, "EAR_GAP_TH": 1.35, "SIDE_SCORE_TH": 0.6, "SH_CROSS_TH": 1.0, "NARROW_SH": 0.9, "MP_BODY_DEG": 60.0, "MP_HEAD_DEG": 40.0, "MP_BACK_DEG": 150.0, "FACE_TURN_BODY": 20.0, "FACE_TURN_DEG": 20.0, "FACE_TURN_MIN_CELLS": 0.35, "BACK_FACE_MIN_W": 80.0, "LYING_SIDE_DEG": 60.0, "LYING_CLOSE_DEG": 75.0};   // 判定の決まりの設定値（orientation_doc.py が入れる）
+// 胸から上の人物：yaw は −1（左向き）〜 ＋1（右向き）。back は後ろ姿
+function bust(yaw, back, sw0 = 62, opt = {}) {
+  const cx = 80, cy = 62, s = Math.sign(yaw), a = Math.abs(yaw);
+  const sw = sw0 * (opt.narrow ? 0.38 : 1 - a * 0.35);
+  const eyeMid = cx + yaw * 13, half = 12 * (1 - a * 0.45), nose = cx + yaw * 24;
+  let g = `<path d="M${cx - sw} 176 C${cx - sw} 128 ${cx - sw * .6} 118 ${cx} 116 C${cx + sw * .6} 118 ${cx + sw} 128 ${cx + sw} 176Z" fill="var(--body)"/>`;
+  g += `<rect x="${cx - 9}" y="88" width="18" height="30" fill="${back ? "var(--hair)" : "var(--sk)"}"/>`;
+  if (back) {
+    g += `<ellipse cx="${cx}" cy="${cy}" rx="31" ry="37" fill="var(--hair)"/><path d="M${cx - 31} ${cy} C${cx - 20} ${cy + 40} ${cx + 20} ${cy + 40} ${cx + 31} ${cy}" fill="var(--hair)"/>`;
+  } else {
+    g += `<ellipse cx="${cx}" cy="${cy}" rx="30" ry="36" fill="var(--sk)"/>`;
+    g += `<path d="M${cx - 31} ${cy - 2} C${cx - 34} ${cy - 50} ${cx + 34} ${cy - 50} ${cx + 31} ${cy - 2} C${cx + 18 + yaw * 10} ${cy - 30} ${cx - 18 + yaw * 10} ${cy - 30} ${cx - 31} ${cy - 2}Z" fill="var(--hair)"/>`;
+    if (a > 0.3) g += `<circle cx="${cx - s * 25}" cy="${cy + 4}" r="4" fill="${C.cy}"/>`;
+    else g += `<circle cx="${cx - 29}" cy="${cy + 4}" r="4" fill="${C.cy}"/><circle cx="${cx + 29}" cy="${cy + 4}" r="4" fill="${C.cy}"/>`;
+    if (opt.oneEye) g += `<circle cx="${eyeMid + s * half}" cy="${cy - 2}" r="4" fill="${C.cy}"/>`;
+    else g += `<line x1="${eyeMid - half}" y1="${cy - 2}" x2="${eyeMid + half}" y2="${cy - 2}" stroke="var(--cy)" stroke-dasharray="2 2"/><circle cx="${eyeMid - half}" cy="${cy - 2}" r="4" fill="${C.cy}"/><circle cx="${eyeMid + half}" cy="${cy - 2}" r="4" fill="${C.cy}"/>`;
+    g += `<circle cx="${nose}" cy="${cy + 12}" r="5" fill="${C.or}"/>`;
+    if (opt.shift && a > 0.05) g += `<line x1="${eyeMid}" y1="${cy + 12}" x2="${nose}" y2="${cy + 12}" stroke="var(--or)" stroke-width="2"/><line x1="${eyeMid}" y1="${cy - 2}" x2="${eyeMid}" y2="${cy + 16}" stroke="var(--or)" stroke-dasharray="2 2"/>`;
+  }
+  const L = cx - sw * 0.78, R = cx + sw * 0.78;
+  const sl = opt.cross ? R : L, sr = opt.cross ? L : R;
+  g += `<circle cx="${sl}" cy="128" r="4" fill="${C.cy}"/><circle cx="${sr}" cy="128" r="4" fill="${C.cy}"/>`;
+  if (opt.cross) g += `<text x="${cx}" y="160" text-anchor="middle" font-size="13" fill="var(--ink)">肩が逆</text>`;
+  return `<svg viewBox="0 0 160 180" role="img">${g}</svg>`;
+}
+const figs = [
+  [0, false, "前", "", "鼻が両目の真ん中にある"],
+  [0.85, false, "右", "o", "鼻が両目の真ん中より右"],
+  [-0.85, false, "左", "o", "鼻が両目の真ん中より左"],
+  [0, true, "後", "r", "目と鼻が見えない"],
+];
+document.getElementById("figs").innerHTML = figs.map(([y, b, t, c, d]) =>
+  `<div class="fig">${bust(y, b, 62, { shift: true })}<span class="chip ${c}">${t}</span><small>${d}</small></div>`).join("");
+
+const flow = [
+  ["段階 1", "顔と体の点で決める", "鼻のずれ・肩の並び・見えている側"],
+  ["段階 2", "3 次元の回転で直す", "体だけ斜め・顔だけ横向き"],
+  ["段階 3", "「後」を見直す", "振り返り・仰向けの顔"],
+  ["段階 4", "寝ている人", "頭がある側にする"],
+  ["段階 5", "小さく写った人", "顔の角度だけの左右は前に"],
+  ["段階 6", "学習結果", "自信があるときだけ置き換え"],
+];
+document.getElementById("flow").innerHTML = flow.map(([n, t, d]) => `<div class="st"><div class="n">${n}</div><div class="t">${t}</div><div class="d">${d}</div></div>`).join("");
+
+const rules = [
+  [bust(0, true), "①", "目と鼻がどれも見えない", "鼻・両目のどれも確からしさ 0.5 未満", "後"],
+  [bust(0, true, 62, { cross: true }), "②", "肩の左右が入れ替わっている", "両目がそろって見えず（どちらかが確からしさ 0.7 未満）、肩の左右が顔の縦の長さの 1 倍以上逆。正面の人の左肩は写真の右に写るので、逆なら背中側", "後"],
+  [bust(0.7, false, 62, { shift: true }), "③", "両目がはっきり見える → 鼻のずれ", "両目とも確からしさ 0.7 以上。ずれが ±0.17 以上なら、ずれた側（下のものさし）。0.15 以上で、片耳だけが目から両目の間隔の 1.35 倍以上離れて見えるときもその側", "左・右"],
+  [bust(0.8, false, 62, { oneEye: true }), "④", "片目しか見えない → 見えている側", "（左目＋左耳）と（右目＋右耳）の確からしさの差が 0.6 以上なら、顔が向いている側", "左・右"],
+  [bust(0.35, false, 62, { narrow: true }), "⑤", "体が真横（肩幅が狭い）", "肩幅が顔の縦の 0.9 倍未満。鼻が肩の真ん中より左なら左、右なら右。顔がこちらを向いていても体を優先", "左・右"],
+  [bust(0.08, false), "⑥", "どれにも当てはまらない", "斜めでも鼻のずれが小さければ前", "前"],
+];
+document.getElementById("rules").innerHTML = rules.map(([svg, k, t, d, a]) =>
+  `<div class="rule">${svg}<div><div class="k">${k}</div><div class="t">${t} → <span class="ans">${a}</span></div><div class="d">${d}</div></div></div>`).join("");
+
+// 合計の位置：−2〜＋2 を 0〜100%
+// 例の判定も、段階 2 と同じ計算で出す
+const judge = (b, h) => { if (Math.abs(b) > K.MP_BACK_DEG) return "後"; const s = b / K.MP_BODY_DEG + h / K.MP_HEAD_DEG;
+  let o = s <= -1 ? "左" : s >= 1 ? "右" : "前"; if (o === "前" && Math.abs(b) <= K.FACE_TURN_BODY && Math.abs(h) >= K.FACE_TURN_DEG) o = h > 0 ? "右" : "左"; return o; };
+const ex = [[30, 20], [60, 0], [10, 15], [0, 30], [-45, -20]].map(([b, h]) => [`体 ${b < 0 ? "−" : ""}${Math.abs(b)}°・頭 ${h < 0 ? "−" : ""}${Math.abs(h)}°`, b / K.MP_BODY_DEG + h / K.MP_HEAD_DEG, judge(b, h), Math.abs(b / K.MP_BODY_DEG + h / K.MP_HEAD_DEG) < 1 && judge(b, h) !== "前"]);
+const pos = v => (Math.max(-2, Math.min(2, v)) + 2) / 4 * 100;
+document.getElementById("ex").innerHTML = ex.map(([l, v, a, face]) =>
+  `<div class="exr"><span>${l}<br><span style="color:var(--sub)">合計 ${v >= 0 ? "＋" : "−"}${Math.abs(v).toFixed(2)}${face ? "（顔の向きで）" : ""}</span></span><div class="trk"><i style="left:25%"></i><i style="left:75%"></i><b style="left:${pos(v)}%"></b></div><span class="ans">${a}</span></div>`).join("") +
+  `<div class="exr" style="color:var(--sub);font-size:13px"><span></span><div style="position:relative;height:16px"><span style="position:absolute;left:25%;transform:translateX(-50%)">−1</span><span style="position:absolute;left:75%;transform:translateX(-50%)">＋1</span></div><span></span></div>`;
+}
+</script>
+</body>
+</html>
