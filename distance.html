@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<!-- 距離の決め方の図解（2026-12-12）。二重の波かっこで囲んだ名前の所は distance_doc.py が判定の決まり（portrait_classifier.py）の設定値で埋める。
+     距離の決め方（head_first・頭の測り方・体の写り方の直し・区分の境目など）を変えたら、このページの文と図も直す -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>距離の判定のしくみ</title>
+<meta name="claude:search" content="ポートレート写真の距離（顎上・鎖骨上・胸上・膝上・全身・風景）を、判定ツールがどう決めているかを1枚にまとめた図解。写真を6等分したマスで頭の大きさを数え、境目に近いときだけ体の写り方で1段直す流れを、人物のイラストとものさしで示す。">
+<style>
+:root{color-scheme:dark;--bg:#1d1e21;--pan:#26282c;--line:#3a3d42;--ink:#eceef0;--sub:#a9aeb5;--cy:#35b8f0;--or:#f6a531;--rd:#ef6a5e;--sk:#e9c9ad;--hair:#5b4636;--body:#4a5568;--leg:#39414f;--sky:#3b4f63;--gr:#3f5140}
+:root[data-theme=light]{color-scheme:dark}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Noto Sans JP","Yu Gothic UI","Hiragino Sans",Meiryo,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.dark{background:#17181a}
+.in{max-width:1180px;margin:0 auto}
+h1{font-size:clamp(30px,4.6vw,48px);line-height:1.15;font-weight:900;margin:0 0 12px}
+h2{font-size:clamp(22px,2.6vw,30px);line-height:1.25;margin:0 0 6px;font-weight:900}
+h3{margin:0 0 6px;font-size:19px}
+p{margin:0 0 8px}
+.lead{color:var(--sub);max-width:62em;margin-bottom:20px}
+.lead b{color:var(--ink)}
+.sub{color:var(--sub);font-size:14px}
+.sub b{color:var(--ink)}
+.hero{border-bottom:1px solid var(--line)}
+.frames{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.fr{text-align:center}
+.fr .ph{position:relative;aspect-ratio:2/3;border-radius:6px;overflow:hidden;background:var(--sky)}
+.fr .ph svg{position:absolute;inset:0;width:100%;height:100%}
+.fr .nm{font-weight:900;font-size:clamp(16px,1.7vw,20px);margin-top:8px;line-height:1.2}
+.fr .rg{color:var(--or);font-weight:700;font-size:14px}
+.fr .ds{color:var(--sub);font-size:13px;line-height:1.45;margin-top:2px}
+.note{margin-top:14px;color:var(--sub);font-size:14px}
+.note b{color:var(--or)}.note i{font-style:normal;color:var(--rd);font-weight:700}
+.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:16px}
+.st{background:var(--pan);border-radius:12px;padding:12px;position:relative}
+.st .n{font-weight:900;color:var(--cy);font-size:14px}
+.st .t{font-weight:700;line-height:1.35;margin:2px 0 4px}
+.st .d{color:var(--sub);font-size:14px;line-height:1.5}
+.st:not(:last-child)::after{content:"";position:absolute;right:-8px;top:50%;border:6px solid transparent;border-left-color:var(--sub);transform:translate(50%,-50%)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px}
+.card{background:var(--pan);border-radius:14px;padding:16px}
+.card svg{width:100%;height:auto;display:block;margin:6px 0}
+ol.pri{margin:8px 0 0;padding-left:1.4em}
+ol.pri li{margin-bottom:6px}
+ol.pri li span{display:block;color:var(--sub);font-size:14px;line-height:1.5}
+.scale{background:var(--pan);border-radius:14px;padding:16px;margin-top:16px}
+.bar{display:flex;border-radius:8px;overflow:hidden;font-weight:900;font-size:clamp(12px,1.4vw,15px)}
+.bar div{flex:1;padding:10px 2px;text-align:center;line-height:1.25;color:#10161c}
+.ticks{position:relative;height:22px;font-size:13px;color:var(--sub);margin-top:4px}
+.ticks span{position:absolute;transform:translateX(-50%)}
+.rules{display:grid;gap:8px;margin-top:10px}
+.rl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:baseline;border-top:1px solid var(--line);padding-top:8px;font-size:15px}
+.rl .to{font-weight:900;color:var(--or);white-space:nowrap}
+.rl small{display:block;color:var(--sub);font-size:13px}
+.ex{display:grid;gap:10px;margin-top:10px}
+.exr{background:#1b1c1f;border-radius:10px;padding:10px 12px;font-size:15px}
+.exr .trk{position:relative;height:18px;margin:8px 0 4px;background:#2c2f34;border-radius:9px}
+.exr .trk .zone{position:absolute;top:0;bottom:0;background:rgba(246,165,49,.35);border-radius:9px}
+.exr .trk i{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+.exr .trk b{position:absolute;top:3px;width:12px;height:12px;border-radius:50%;background:var(--cy);transform:translateX(-50%)}
+.exr .res{font-weight:900;color:var(--or)}
+.foot{color:var(--sub);font-size:14px;border-top:1px solid var(--line)}
+@media(max-width:900px){.frames{grid-template-columns:repeat(3,minmax(0,1fr))}.flow{grid-template-columns:repeat(2,minmax(0,1fr))}.st:nth-child(2)::after{display:none}}
+@media(max-width:640px){.flow,.two{grid-template-columns:minmax(0,1fr)}.st::after{display:none}}
+</style>
+</head>
+<body>
+
+<section class="band hero dark"><div class="in">
+  <h1>距離は、頭が写真の 6 等分の何マス分あるかで決める</h1>
+  <p class="lead">写真の長辺を <b>6 等分</b>したマスで、<b>頭（頭頂〜顎）</b>の長さを数えます。頭が大きく写っているほど近い距離です。体がどこで切れているかは、頭が区分の境目に近いときだけ使います。</p>
+  <div class="frames" id="frames"></div>
+  <div class="note"><i>赤い線</i>＝写真の 6 等分（ツールの「6分割線」）　<b>橙の枠</b>＝ツールが測った頭（頭頂〜顎）。マス数は各区分のおおよその例です。</div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>決め方の流れ：頭の大きさが主、体の写り方は補足</h2>
+  <div class="flow" id="flow"></div>
+  <div class="scale">
+    <p style="font-weight:700;margin-bottom:8px">頭のマス数のものさし（各区分の下限のマス数）</p>
+    <div class="bar" id="bar"></div>
+    <div class="ticks" id="ticks"></div>
+    <p class="sub" style="margin:8px 0 0">見やすさのため、区分ごとに同じ幅で描いています。いちばん大きくて 6 マスです。画面からはみ出した分は数えません。</p>
+  </div>
+</div></section>
+
+<section class="band dark"><div class="in">
+  <h2>段階 1・2　頭を測って、マスで数える</h2>
+  <div class="two">
+    <div class="card">
+      <h3>頭＝頭頂から顎まで（髪を含む）</h3>
+      <svg viewBox="0 0 420 230" aria-label="頭の枠の測り方">
+        <g transform="translate(120 118)">
+          <path d="M-62 -30 C-70 -120 70 -120 62 -30 C70 20 60 60 40 74 L-40 74 C-60 60 -70 20 -62 -30Z" fill="var(--hair)"/>
+          <ellipse cx="0" cy="8" rx="46" ry="62" fill="var(--sk)"/>
+          <path d="M-48 -10 C-46 -62 46 -62 48 -10 C30 -40 -30 -40 -48 -10Z" fill="var(--hair)"/>
+          <circle cx="-17" cy="4" r="4" fill="var(--cy)"/><circle cx="17" cy="4" r="4" fill="var(--cy)"/>
+          <circle cx="0" cy="24" r="5" fill="var(--or)"/>
+          <path d="M-14 44 Q0 52 14 44" stroke="#b5726a" stroke-width="3" fill="none"/>
+          <rect x="-66" y="-96" width="132" height="166" fill="none" stroke="var(--or)" stroke-width="3"/>
+          <line x1="-80" y1="-42" x2="80" y2="-42" stroke="var(--cy)" stroke-dasharray="4 4"/>
+          <line x1="-80" y1="70" x2="80" y2="70" stroke="var(--cy)" stroke-dasharray="4 4"/>
+        </g>
+        <g font-size="14" fill="var(--ink)">
+          <text x="214" y="26">頭頂（髪のいちばん上）</text>
+          <line x1="210" y1="22" x2="190" y2="22" stroke="var(--sub)"/>
+          <text x="214" y="80">額</text>
+          <text x="214" y="192">顎先</text>
+          <text x="214" y="104" fill="var(--sub)">額より上の髪は「額〜顎」の</text>
+          <text x="214" y="124" fill="var(--sub)">0.5 倍まで（膨らんだ髪を</text>
+          <text x="214" y="144" fill="var(--sub)">数えすぎない）</text>
+        </g>
+      </svg>
+      <p class="sub">頭頂が画面の上で切れているときは、額から「額〜顎」の 0.39 倍上を頭頂とみなして、頭全体の大きさで数えます。傾いた顔・寝ている顔は、顔を起こしてから測ります。</p>
+      <h3 style="margin-top:12px">測り方（使えるものを上から順に）</h3>
+      <ol class="pri">
+        <li>顔の点のモデル（顔に約 470 点）で、頭頂〜顎を直接測る<span>ふつうはこれ。横顔もまずこれで測ります。</span></li>
+        <li>髪と顔の肌の塗り分けで、頭の範囲を測る<span>顔の点が取れないとき。目・鼻・耳から見積もった頭の 3 倍までにします（暗い服や影まで頭に入れないため）。</span></li>
+        <li>後ろ姿：髪のいちばん上から耳までの 2 倍<span>耳は頭頂〜顎のほぼ中ほどにあるため。</span></li>
+        <li>目・鼻・耳の間隔から見積もる<span>どれも使えないとき。</span></li>
+      </ol>
+    </div>
+    <div class="card">
+      <h3>マス＝写真の長辺の 6 等分</h3>
+      <svg viewBox="0 0 420 268" aria-label="縦長と横長の写真のマス">
+        <g transform="translate(20 20)">
+          <rect width="140" height="210" fill="var(--sky)"/>
+          <g id="g6v"></g>
+          <text x="70" y="238" text-anchor="middle" fill="var(--ink)" font-size="14">縦長：縦の 6 等分</text>
+        </g>
+        <g transform="translate(190 60)">
+          <rect width="210" height="140" fill="var(--sky)"/>
+          <g id="g6h"></g>
+          <text x="105" y="168" text-anchor="middle" fill="var(--ink)" font-size="14">横長：横の 6 等分</text>
+        </g>
+      </svg>
+      <p class="sub">頭の枠の<b>長いほうの辺</b>を、長辺の 1 マスの長さで割ってマス数にします。縦長の写真なら写真の高さの 1/6、横長なら幅の 1/6 が 1 マスです。</p>
+      <p class="sub"><b>寝ている人の顔のアップ</b>（縦長の写真で頭が横向き）は、横のマスで数えます。横のマスで 1.75 マス以上のときです。顎上の大きさでも、肩が写っていれば（肩の点の確からしさ 0.2 以上）鎖骨上にします。</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>段階 3　境目に近いときだけ、体の写り方で 1 段動かす</h2>
+  <p class="lead" style="margin-bottom:0">頭の大きさだけだと、区分の境目の近くで結果が揺れます。そこで、頭のマス数が境目から <b>15% 以内</b>（横長の写真は <b>25% 以内</b>。横長の全身と風景の境目だけは 15% 以内）のときだけ、体の写り方で見た区分の側へ 1 段動かします。離れていれば、頭の大きさのとおりです。</p>
+  <div class="two">
+    <div class="card">
+      <h3>体の写り方：画面の下端がどこで切れているか</h3>
+      <svg id="body" viewBox="0 0 340 400" aria-label="肩から腰を1とするものさしと切れる位置"></svg>
+      <p class="sub">位置は、肩→腰の長さを 1 とするものさしで測ります（図の数字は、肩から画面の下端までの長さ）。3 次元の体の点で測るので、花束などで体が隠れていても測れます。</p>
+    </div>
+    <div class="card">
+      <h3>体の写り方の主な手がかり</h3>
+      <div class="rules" id="rules"></div>
+      <h3 style="margin-top:16px">例：境目 1.75 マス（胸上／膝上）の近く</h3>
+      <div class="ex" id="ex"></div>
+    </div>
+  </div>
+</div></section>
+
+<section class="band dark"><div class="in">
+  <h2>段階 4　学習結果と、判定不可</h2>
+  <div class="two">
+    <div class="card"><h3>学習結果</h3><p class="sub">学習モードで付けた答えから作った判定器は、今は距離には使っていません（向きだけに使っています）。距離は、このページの決まりの結果がそのまま出ます。</p></div>
+    <div class="card"><h3>判定不可になる写真</h3><p class="sub">人が見つからない写真、顔も頭も写っていない写真（手元のアップなど）、頭が画面の上で切れた下半身のカットは、頭の大きさを測れないので<b>判定不可</b>にします。人が見つからなくても、画面の 10% 以上が顔の肌なら、顔のパーツの超アップとして顎上にします。</p></div>
+  </div>
+</div></section>
+
+<section class="band foot"><div class="in">
+  <p>数値は、いま使っている判定の決まり（版 2026-12-30d）の設定値をそのまま表示しています。</p>
+</div></section>
+
+<script>
+{
+const K = {"GRID": 6.0, "HAIR_MAX_ABOVE": 0.5, "CROWN_RATIO": 0.39, "SEG_CAP_EST": 3.0, "LYING_FACE_MIN": 1.75, "LYING_FACE_SH": 0.2, "CLAV_MAX_CUT": 0.3, "CHEST_MAX_CUT": 0.85, "KNEE_BELOW_MARGIN": 0.2, "ANKLE_IN_CONF": 0.7, "ANKLE_OUT_CONF": 0.3, "CHIN_MAX_CUT": 0.2, "SKIN_CHIN": 0.4, "SKIN_CLAV": 0.18, "SCENE_MAX_BODY_H": 0.35, "CLOSEUP_SKIN_RATIO": 0.1, "BINS": [[4.5, "5顎上"], [3.0, "4鎖骨上"], [1.75, "2胸上"], [1.0, "1.5膝上"], [0.35, "0.5全身"], [0.0, "0.2風景"]], "MARGIN": 0.15, "CHEST_CELLS": 1.75};   // 判定の決まりの設定値（distance_doc.py が入れる）
+const B = K.BINS;       // [[下限マス, 区分], ...] 近い順
+
+// ---- 人物（頭の高さ＝1 の単位で描く。x は体の中心が 0）
+const SH = 1.35, HIP = 3.45, KNEE = 4.95, ANK = 6.55, FOOT = 6.85;
+function person() {
+  return `
+  <path d="M-0.92 ${SH + 0.15} C-0.9 ${SH - 0.12} -0.4 ${SH - 0.2} 0 ${SH - 0.2} C0.4 ${SH - 0.2} 0.9 ${SH - 0.12} 0.92 ${SH + 0.15} L0.75 ${HIP} L-0.75 ${HIP}Z" fill="var(--body)"/>
+  <path d="M-0.92 ${SH + 0.15} L-1.05 ${HIP - 0.2} L-0.82 ${HIP - 0.15} L-0.72 ${SH + 0.6}Z M0.92 ${SH + 0.15} L1.05 ${HIP - 0.2} L0.82 ${HIP - 0.15} L0.72 ${SH + 0.6}Z" fill="var(--body)"/>
+  <path d="M-0.75 ${HIP} L-0.05 ${HIP} L-0.12 ${ANK} L-0.42 ${ANK}Z M0.75 ${HIP} L0.05 ${HIP} L0.12 ${ANK} L0.42 ${ANK}Z" fill="var(--leg)"/>
+  <path d="M-0.45 ${ANK} L-0.1 ${ANK} L-0.06 ${FOOT} L-0.62 ${FOOT}Z M0.45 ${ANK} L0.1 ${ANK} L0.06 ${FOOT} L0.62 ${FOOT}Z" fill="#20242b"/>
+  <rect x="-0.14" y="0.85" width="0.28" height="0.4" fill="var(--sk)"/>
+  <path d="M-0.47 0.55 C-0.55 -0.12 0.55 -0.12 0.47 0.55 C0.5 0.95 0.42 1.15 0.3 1.2 L-0.3 1.2 C-0.42 1.15 -0.5 0.95 -0.47 0.55Z" fill="var(--hair)"/>
+  <ellipse cx="0" cy="0.55" rx="0.34" ry="0.45" fill="var(--sk)"/>
+  <path d="M-0.36 0.42 C-0.35 0.05 0.35 0.05 0.36 0.42 C0.2 0.2 -0.2 0.2 -0.36 0.42Z" fill="var(--hair)"/>`;
+}
+// 写真の枠：頭のマス数 c、頭頂から枠の上端までの余白 top（頭の高さ＝1）
+function frame(c, top, scene) {
+  const F = 6 / c, W = F * 2 / 3, y0 = -top, x0 = -W / 2;
+  const g = [];
+  for (let i = 1; i < 6; i++) g.push(`<line x1="${x0}" x2="${x0 + W}" y1="${y0 + F * i / 6}" y2="${y0 + F * i / 6}"/>`, `<line y1="${y0}" y2="${y0 + F}" x1="${x0 + W * i / 6}" x2="${x0 + W * i / 6}"/>`);
+  const ground = `<rect x="${x0}" y="${FOOT - 0.05}" width="${W}" height="${F}" fill="var(--gr)"/>`;
+  const trees = scene ? [-7, 6.5, -4, 4].map((x, i) => `<path d="M${x} ${FOOT} l${0.9 + i * 0.2} 0 l${-0.45 - i * 0.1} ${-3.5 - i}Z" fill="#2f4a37"/>`).join("") : "";
+  return `<svg viewBox="${x0} ${y0} ${W} ${F}" preserveAspectRatio="xMidYMid slice">${ground}${trees}${person()}
+    <rect x="-0.5" y="0" width="1" height="1.02" fill="none" stroke="var(--or)" stroke-width="${scene ? 0.25 : F * 0.012}"/>
+    <g stroke="var(--rd)" stroke-width="${F * 0.006}" opacity=".8">${g.join("")}</g></svg>`;
+}
+const ex6 = [[5.2, 0.1, "顔が画面いっぱい"], [3.6, 0.25, "肩・鎖骨のあたりで切れる"], [2.3, 0.35, "胸〜腰のあたりで切れる"], [1.25, 0.3, "膝のあたりまで"], [0.7, 0.6, "足元まで写る"], [0.2, 15, "人が小さく、景色が主役"]];
+const rng = i => i === 0 ? `${B[0][0]} マス以上` : B[i][0] > 0 ? `${B[i][0]}〜${B[i - 1][0]} マス` : `${B[i - 1][0]} マス未満`;
+document.getElementById("frames").innerHTML = B.map(([lo, nm], i) =>
+  `<div class="fr"><div class="ph">${frame(ex6[i][0], ex6[i][1], i === 5)}</div><div class="nm">${nm.replace(/^[\d.]+/, "")}</div><div class="rg">${rng(i)}</div><div class="ds">${ex6[i][2]}</div></div>`).join("");
+
+const flow = [["段階 1", "頭を測る", "頭頂〜顎（髪を含む）の長さ"], ["段階 2", "マスで数える", "写真の長辺の 6 等分で何マスか"], ["段階 3", "区分を決める", "ものさしで区分。境目に近いときだけ体の写り方で 1 段"], ["段階 4", "学習結果", "自信があるときだけ置き換え"]];
+document.getElementById("flow").innerHTML = flow.map(([n, t, d]) => `<div class="st"><div class="n">${n}</div><div class="t">${t}</div><div class="d">${d}</div></div>`).join("");
+
+// ものさし：遠い順に並べる
+const cols = ["#7fb7d9", "#8fd0b0", "#c9d77f", "#f2c66b", "#f39b6b", "#ef6a5e"];
+const far = B.slice().reverse();
+document.getElementById("bar").innerHTML = far.map(([lo, nm], i) => `<div style="background:${cols[i]}">${nm.replace(/^[\d.]+/, "")}</div>`).join("");
+document.getElementById("ticks").innerHTML = far.slice(1).map(([lo], i) => `<span style="left:${(i + 1) / 6 * 100}%">${lo}</span>`).join("");
+
+// 6 等分の線
+const grid = (w, h) => { let s = ""; for (let i = 1; i < 6; i++) s += `<line x1="0" x2="${w}" y1="${h * i / 6}" y2="${h * i / 6}" stroke="var(--rd)" opacity=".8"/><line y1="0" y2="${h}" x1="${w * i / 6}" x2="${w * i / 6}" stroke="var(--rd)" opacity=".8"/>`; return s; };
+document.getElementById("g6v").innerHTML = grid(140, 210) + `<rect x="1" y="1" width="138" height="34" fill="none" stroke="var(--or)" stroke-width="3"/><text x="70" y="24" text-anchor="middle" fill="var(--ink)" font-size="13">1 マス</text>`;
+document.getElementById("g6h").innerHTML = grid(210, 140) + `<rect x="1" y="1" width="34" height="138" fill="none" stroke="var(--or)" stroke-width="3"/><text x="18" y="74" text-anchor="middle" fill="var(--ink)" font-size="13" writing-mode="tb">1 マス</text>`;
+
+// 体の写り方の図：肩→腰＝1 のものさし
+{
+  const s = 52, ox = 96, oy = 14;   // 頭の高さ 1 を s 画素
+  const y = v => oy + v * s, sh = y(SH), hip = y(HIP), u = (hip - sh);
+  const cut = r => sh + r * u;
+  const lines = [
+    [cut(K.CLAV_MAX_CUT), `${K.CLAV_MAX_CUT} より上`, "鎖骨上"],
+    [cut(K.CHEST_MAX_CUT), `${K.CHEST_MAX_CUT} より上`, "胸上"],
+    [y(KNEE) + K.KNEE_BELOW_MARGIN * u, "足首が見えない", "膝上"],
+    [y(FOOT) + 4, "足首が見える", "全身"],
+  ];
+  document.getElementById("body").innerHTML =
+    `<g transform="translate(${ox} ${oy}) scale(${s}) translate(0 0)">${person()}</g>` +
+    `<line x1="24" x2="24" y1="${sh}" y2="${hip}" stroke="var(--cy)" stroke-width="3"/><text x="18" y="${(sh + hip) / 2 + 5}" text-anchor="end" fill="var(--cy)" font-size="16">1</text>` +
+    `<line x1="18" x2="30" y1="${sh}" y2="${sh}" stroke="var(--cy)" stroke-width="2"/><line x1="18" x2="30" y1="${hip}" y2="${hip}" stroke="var(--cy)" stroke-width="2"/>` +
+    `<text x="28" y="${sh - 6}" fill="var(--cy)" font-size="15">肩</text><text x="28" y="${hip + 18}" fill="var(--cy)" font-size="15">腰</text>` +
+    lines.map(([yy, t, d]) => `<line x1="50" x2="160" y1="${yy}" y2="${yy}" stroke="var(--rd)" stroke-width="2" stroke-dasharray="6 4"/><text x="168" y="${yy - 3}" fill="var(--ink)" font-size="16">${t}</text><text x="168" y="${yy + 16}" fill="var(--or)" font-size="17" font-weight="900">→ ${d}</text>`).join("");
+}
+
+const rules = [
+  [`両足首とも見えない（確からしさ ${K.ANKLE_OUT_CONF} 未満）`, "膝上", `ただし画面の下端が膝より ${K.KNEE_BELOW_MARGIN}（肩→腰＝1）以上下なら全身のまま（スカートで足首が隠れるときなど）`],
+  [`足首がはっきり見える（${K.ANKLE_IN_CONF} 以上）`, "全身", ""],
+  [`画面の下端が肩→腰の ${K.CHEST_MAX_CUT} より上`, "胸上", "膝上と見た写真で、腰より上で切れているとき"],
+  [`画面の下端が肩→腰の ${K.CLAV_MAX_CUT} より上（肩のすぐ下）`, "鎖骨上", "胸上と見た写真で。後ろ姿には使わない（髪で肩が隠れて読み違えやすい）"],
+  [`顎上でも、画面の下端が肩より ${K.CHIN_MAX_CUT} 以上下`, "鎖骨上", "肩より下まで写っていれば顎上ではない"],
+  [`写真全体の ${Math.round(K.SKIN_CHIN * 100)}% 以上が顔の肌`, "顎上", `${Math.round(K.SKIN_CLAV * 100)}% 以上なら少なくとも鎖骨上`],
+  [`全身でも、人の背丈が画面の高さの ${Math.round(K.SCENE_MAX_BODY_H * 100)}% 未満`, "風景", "人が小さく、景色が主役"],
+];
+document.getElementById("rules").innerHTML = rules.map(([t, a, d]) => `<div class="rl"><div>${t}${d ? `<small>${d}</small>` : ""}</div><div class="to">→ ${a}</div></div>`).join("");
+
+// 例：胸上と膝上の境目
+{
+  const b = K.CHEST_CELLS, m = K.MARGIN, lo = b * 0.6, hi = b * 1.5, pos = v => (v - lo) / (hi - lo) * 100;
+  const cases = [[b * 1.07, "膝上", "膝上"], [b * 1.3, "膝上", "胸上"], [b * 0.95, "胸上", "胸上"]];
+  document.getElementById("ex").innerHTML = cases.map(([h, body]) => {
+    const head = h >= b ? "胸上" : "膝上", near = Math.abs(h - b) / b <= m, res = body !== head && near ? body : head;
+    return `<div class="exr">頭 ${h.toFixed(2)} マス（頭では${head}）・体の写り方は${body}
+      <div class="trk"><span class="zone" style="left:${pos(b * (1 - m))}%;width:${pos(b * (1 + m)) - pos(b * (1 - m))}%"></span><i style="left:${pos(b)}%"></i><b style="left:${pos(h)}%"></b></div>
+      → <span class="res">${res}</span>　<span class="sub">${body === head ? "頭と体の写り方が同じ" : near ? `境目から ${Math.round(Math.abs(h - b) / b * 100)}%：近いので体の写り方の側へ 1 段` : `境目から ${Math.round(Math.abs(h - b) / b * 100)}%：離れているので頭のとおり`}</span></div>`;
+  }).join("") + `<p class="sub" style="margin:2px 0 0">橙の帯＝境目から ±${Math.round(m * 100)}%（縦長の写真）</p>`;
+}
+}
+</script>
+</body>
+</html>
